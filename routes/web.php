@@ -26,9 +26,14 @@ use App\Http\Controllers\StaffController;
 use App\Http\Controllers\StudentController;
 use App\Http\Controllers\TeacherController;
 use App\Http\Controllers\WhatsAppReminderController;
+use App\Http\Controllers\WhatsAppWebhookController;
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureModuleAccess;
 use Illuminate\Support\Facades\Route;
+
+// Meta callback verification must be accessible without a signed-in account.
+Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])
+    ->name('whatsapp.webhook.verify')->middleware('throttle:60,1');
 
 // Authentication Routes
 Route::middleware('guest')->group(function () {

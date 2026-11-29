@@ -3,6 +3,7 @@
 // Meta WhatsApp Cloud API. Secrets live only in .env; reminder options are Admin settings (group "whatsapp").
 return [
     'token' => env('WHATSAPP_TOKEN'),
+    'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
     'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
     'version' => env('WHATSAPP_VERSION', 'v20.0'),
     'base_url' => 'https://graph.facebook.com',

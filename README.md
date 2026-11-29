@@ -1,5 +1,7 @@
 # LGL institute management
 
+Meta WhatsApp callback verification is available at public GET `/webhooks/whatsapp`. Set a private `WHATSAPP_VERIFY_TOKEN` in the deployment `.env`, run `php artisan config:cache`, and enter the same value as Meta's Verify token with callback URL `https://YOUR-DOMAIN/webhooks/whatsapp`. Valid subscribe requests return the exact plain-text challenge; missing/invalid tokens fail closed. This endpoint verifies the callback only; POST message/delivery/read event ingestion is not implemented.
+
 Class attendance shows an explanation when no students are eligible on the class date, without a Save form. Correction reason appears only when saved attendance exists and is required only when changing saved status or notes.
 
 Teachers can use Exams > New exam with the same name, type, date and four-section marks form as Admin, limited to their currently assigned batches. Server validation and a batch-row lock recheck enforce assignment at creation; notifications go to that batch’s active students and Admin. Existing result grading remains scoped; exam editing retains its prior Admin/authorized Staff permissions. Admin can still turn off the Teacher Exams module.

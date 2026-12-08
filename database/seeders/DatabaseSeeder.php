@@ -22,6 +22,7 @@ class DatabaseSeeder extends Seeder
         // Seed Settings first
         $this->call(SettingsSeeder::class);
         $this->call(RolePermissionSeeder::class);
+        $this->call(CourseSeeder::class);
 
         // Create Admin User
         User::create([
@@ -34,13 +35,12 @@ class DatabaseSeeder extends Seeder
         ]);
 
         // Demo data (order matters: batches need admin, teachers, students and courses)
-        $this->call([
-            TeacherSeeder::class,
-            StudentSeeder::class,
-            CourseSeeder::class,
-            BatchSeeder::class,
-        ]);
+        // $this->call([
+        //     TeacherSeeder::class,
+        //     StudentSeeder::class,
+        //     BatchSeeder::class,
+        // ]);
 
-        $this->command?->info('Demo data seeded: Admin, Teacher and Student accounts');
+        $this->command?->info('Demo data seeded: Admin accounts');
     }
 }

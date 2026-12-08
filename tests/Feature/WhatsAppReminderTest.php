@@ -160,11 +160,11 @@ class WhatsAppReminderTest extends TestCase
         WhatsappMessage::create(['student_id' => $this->student->id, 'kind' => 'manual', 'phone' => '923001234567', 'template' => 'fee_reminder',
             'params' => ['x'], 'status' => 'failed', 'error' => 'Listed error text']);
         $page = $this->get('/whatsapp')->assertOk()->assertSee('WhatsApp is not connected yet')->assertSee('Setup steps')
-            ->assertSee(FeeReminderService::SUGGESTED_TEMPLATE)->assertSee('Course name · batch name')
+            ->assertSee(FeeReminderService::SUGGESTED_TEMPLATE)->assertSee('Batch name')->assertDontSee('Course name · batch name')
             ->assertDontSee('Listed error text')->assertDontSee('level · batch');
         // Preview is the suggested template filled with exactly the values the test message sends.
         $sample = app(FeeReminderService::class)->sampleParams($this->admin);
-        $this->assertSame([$this->admin->name, 'German A1 · A1 Morning', institute_name()], [$sample[0], $sample[3], $sample[4]]);
+        $this->assertSame([$this->admin->name, 'A1 Morning', institute_name()], [$sample[0], $sample[3], $sample[4]]);
         $page->assertSee(FeeReminderService::preview($sample));
         $this->get('/whatsapp?export=csv')->assertOk()->assertHeaderMissing('content-disposition');
 

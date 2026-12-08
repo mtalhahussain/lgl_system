@@ -19,7 +19,7 @@ class FeeReminderService
 
     /** What each template variable holds, in the order sent to Meta. */
     public const VARIABLES = [1 => 'Student name', 2 => 'Outstanding installment amount', 3 => 'Due date',
-        4 => 'Course name · batch name', 5 => 'Institute name'];
+        4 => 'Batch name', 5 => 'Institute name'];
 
     public function __construct(private WhatsAppService $whatsApp) {}
 
@@ -27,17 +27,13 @@ class FeeReminderService
     public static function bodyParams(string $studentName, string $amount, \DateTimeInterface $dueDate, ?Batch $batch): array
     {
         return [$studentName, currency_format($amount), $dueDate->format('d M Y'),
-            trim(($batch?->course?->name ?? 'Course').' · '.($batch?->name ?? '')), institute_name()];
+            $batch?->name ?: 'Batch', institute_name()];
     }
 
     /** Values the test message uses: the Admin's name and a real running batch when one exists. */
     public function sampleParams(User $actor): array
     {
-        $batch = Batch::with('course:id,name')->where('status', 'ongoing')->orderBy('id')->first();
-        if (! $batch) {
-            $batch = new Batch(['name' => 'Sample batch']);
-            $batch->setRelation('course', new \App\Models\Course(['name' => 'German for Beginners']));
-        }
+        $batch = Batch::where('status', 'ongoing')->orderBy('id')->first() ?? new Batch(['name' => 'Sample batch']);
 
         return self::bodyParams($actor->name, '5000', today()->addDays(3), $batch);
     }

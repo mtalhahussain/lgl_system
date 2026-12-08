@@ -42,24 +42,16 @@ class SettingController extends Controller
             'currency_code' => 'sometimes|in:PKR,USD,EUR,GBP', 'currency_symbol' => 'sometimes|string|max:10',
             'currency_position' => 'sometimes|in:before,after', 'currency_decimals' => 'sometimes|integer|min:0|max:2',
             'whatsapp_section' => 'sometimes|accepted', 'whatsapp_enabled' => 'sometimes|boolean',
-            'whatsapp_number' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 ()-]*$/D'],
-        ], ['whatsapp_number.regex' => 'Digits only, with an optional leading +.']);
+            'whatsapp_days_before' => 'required_with:whatsapp_section|integer|min:0|max:30',
+        ], ['whatsapp_days_before.required_with' => 'Enter how many days before the due date to remind (0 for none).']);
         // The WhatsApp card posts a marker so an unticked switch means "off"; other forms leave reminders untouched.
+        // The sending number comes from WHATSAPP_PHONE_NUMBER_ID in .env, so none is asked for here.
         $whatsapp = null;
         if ($request->has('whatsapp_section')) {
-            $number = null;
-            if (filled($data['whatsapp_number'] ?? null)) {
-                $number = app(\App\Services\WhatsAppService::class)->normalizePhone($data['whatsapp_number']);
-                if ($number === null) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['whatsapp_number' => 'Enter a valid WhatsApp number, e.g. 03001234567 or +923001234567.']);
-                }
-            }
-            if ($request->boolean('whatsapp_enabled') && $number === null) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['whatsapp_number' => 'Add the institute WhatsApp number before switching reminders on.']);
-            }
-            $whatsapp = ['whatsapp_reminders_enabled' => $request->boolean('whatsapp_enabled') ? '1' : '0', 'whatsapp_number' => $number];
+            $whatsapp = ['whatsapp_reminders_enabled' => $request->boolean('whatsapp_enabled') ? '1' : '0',
+                'whatsapp_days_before' => (string) $data['whatsapp_days_before']];
         }
-        unset($data['whatsapp_section'], $data['whatsapp_enabled'], $data['whatsapp_number']);
+        unset($data['whatsapp_section'], $data['whatsapp_enabled'], $data['whatsapp_days_before']);
         if (isset($data['currency_code']) && $data['currency_code'] !== Setting::get('currency_code', 'PKR')
             && \Illuminate\Support\Facades\Schema::hasTable('payments') && \App\Models\Payment::exists()) {
             throw \Illuminate\Validation\ValidationException::withMessages(['currency_code' => 'Currency cannot change after payments have been recorded.']);
@@ -76,8 +68,8 @@ class SettingController extends Controller
                 $before = $reminders->settings();
                 Setting::updateOrCreate(['key' => 'whatsapp_reminders_enabled'], ['value' => $whatsapp['whatsapp_reminders_enabled'],
                     'type' => 'boolean', 'group' => 'whatsapp', 'label' => 'Send automatic WhatsApp fee reminders', 'is_public' => false]);
-                Setting::updateOrCreate(['key' => 'whatsapp_number'], ['value' => $whatsapp['whatsapp_number'],
-                    'type' => 'text', 'group' => 'whatsapp', 'label' => 'Institute WhatsApp number', 'is_public' => false]);
+                Setting::updateOrCreate(['key' => 'whatsapp_days_before'], ['value' => $whatsapp['whatsapp_days_before'],
+                    'type' => 'number', 'group' => 'whatsapp', 'label' => 'Days before the due date', 'is_public' => false]);
                 $after = $reminders->settings();
                 if ($before !== $after) {
                     \App\Models\AuditLog::create(['actor_id' => $request->user()->id, 'action' => 'whatsapp.settings_updated', 'subject_type' => 'setting',

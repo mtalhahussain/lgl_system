@@ -51,6 +51,51 @@ class WhatsAppService
         return $id;
     }
 
+    /** Spend can be read only with the Business Account ID as well as the token. */
+    public function analyticsConfigured(): bool
+    {
+        return (string) config('whatsapp.token') !== '' && (string) config('whatsapp.business_account_id') !== '';
+    }
+
+    /**
+     * Approximate daily spend from the WABA pricing_analytics field (token needs whatsapp_business_management).
+     *
+     * @return array{currency: ?string, points: array<int, array<string, mixed>>}
+     *
+     * @throws RuntimeException when not configured or Meta rejects the request
+     */
+    public function pricingAnalytics(int $start, int $end): array
+    {
+        if (! $this->analyticsConfigured()) {
+            throw new RuntimeException('Set WHATSAPP_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID in .env to read WhatsApp spend.');
+        }
+        $fields = 'currency,pricing_analytics.start('.$start.').end('.$end.').granularity(DAILY)'
+            .'.dimensions(PRICING_CATEGORY,PRICING_TYPE,COUNTRY)';
+        $url = rtrim((string) config('whatsapp.base_url'), '/').'/'.config('whatsapp.version').'/'.config('whatsapp.business_account_id');
+        try {
+            $response = Http::withToken((string) config('whatsapp.token'))->acceptJson()
+                ->timeout((int) config('whatsapp.timeout', 15))->get($url, ['fields' => $fields]);
+        } catch (\Throwable $exception) {
+            throw new RuntimeException('WhatsApp API not reachable: '.$exception->getMessage());
+        }
+        if (! $response->successful()) {
+            $error = $response->json('error');
+            throw new RuntimeException('WhatsApp API error '.$response->status().': '
+                .(is_array($error) ? trim(($error['code'] ?? '').' '.($error['message'] ?? '')) : mb_substr($response->body(), 0, 500)));
+        }
+        $points = [];
+        foreach ((array) $response->json('pricing_analytics.data', []) as $set) {
+            foreach ((array) ($set['data_points'] ?? []) as $point) {
+                if (is_array($point)) {
+                    $points[] = $point;
+                }
+            }
+        }
+        $currency = $response->json('currency');
+
+        return ['currency' => is_string($currency) && preg_match('/^[A-Z]{3}$/D', $currency) ? $currency : null, 'points' => $points];
+    }
+
     /** Digits in international form without "+", or null when the number cannot be a WhatsApp number. */
     public function normalizePhone(?string $phone): ?string
     {

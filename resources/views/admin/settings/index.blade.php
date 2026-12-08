@@ -2,7 +2,6 @@
 @section('title', 'Institute Settings')
 @section('content')
 <h1><i class="fas fa-cog me-2 text-primary" aria-hidden="true"></i>Institute Settings</h1>
-<p><a class="btn btn-outline-primary" href="{{ route('settings.certificate-paragraphs.edit') }}">Certificate paragraphs by level</a></p>
 @if(request()->query('show') === 'true')
 <section class="mb-4" aria-labelledby="integrations-heading">
     <h2 class="h4" id="integrations-heading">Integrations</h2>
@@ -10,15 +9,15 @@
         <div class="col-md-6">
             <a class="card card-body h-100 text-decoration-none" href="{{ route('whatsapp.index') }}">
                 <span class="h5 mb-1 text-body"><i class="fab fa-whatsapp me-2 text-success" aria-hidden="true"></i>WhatsApp fee reminders</span>
-                <span class="text-muted">Automatic reminders {{ $integrations['whatsapp']['enabled'] ? 'on' : 'off' }} · API {{ $integrations['whatsapp']['configured'] ? 'connected' : 'not set' }} · Number {{ $integrations['whatsapp']['number'] !== '' ? '+'.$integrations['whatsapp']['number'] : 'not set' }}</span>
-                <span class="small mt-2">Settings, template, test message and message log →</span>
+                <span class="text-muted">Automatic reminders {{ $integrations['whatsapp']['enabled'] ? 'on' : 'off' }} · API {{ $integrations['whatsapp']['configured'] ? 'connected' : 'not set' }}</span>
+                <span class="small mt-2">Setup steps, template and test message →</span>
             </a>
         </div>
         <div class="col-md-6">
             <a class="card card-body h-100 text-decoration-none" href="{{ route('biometric.index') }}">
                 <span class="h5 mb-1 text-body"><i class="fas fa-fingerprint me-2 text-primary" aria-hidden="true"></i>Attendance machine</span>
                 <span class="text-muted">{{ $integrations['biometric']['machines'] }} active {{ \Illuminate\Support\Str::plural('machine', $integrations['biometric']['machines']) }} · last contact {{ $integrations['biometric']['last_seen'] ? \Illuminate\Support\Carbon::parse($integrations['biometric']['last_seen'])->diffForHumans() : 'never' }}</span>
-                <span class="small mt-2">Machines, push URL, bridge PC, user sync and punch log →</span>
+                <span class="small mt-2">Add/delete machines, setup guide, user sync and punch log →</span>
             </a>
         </div>
     </div>
@@ -47,16 +46,23 @@
         </section>
     @endforeach
     <section class="card card-body mb-3" aria-labelledby="whatsapp-settings-heading">
-        <h2 class="h4" id="whatsapp-settings-heading"><i class="fab fa-whatsapp me-2 text-success" aria-hidden="true"></i>WhatsApp</h2>
-        <input type="hidden" name="whatsapp_section" value="1">
-        <div class="form-check form-switch mb-3">
-            <input class="form-check-input" type="checkbox" role="switch" id="whatsapp_enabled" name="whatsapp_enabled" value="1" @checked(old('whatsapp_enabled', $whatsapp['enabled']))>
-            <label class="form-check-label" for="whatsapp_enabled"><strong>Send fee reminders to students</strong> (daily at 10:00)</label>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h2 class="h4 mb-0" id="whatsapp-settings-heading"><i class="fab fa-whatsapp me-2 text-success" aria-hidden="true"></i>WhatsApp</h2>
+            <a class="btn btn-outline-primary btn-sm" href="{{ route('whatsapp.usage') }}"><i class="fas fa-chart-column me-1" aria-hidden="true"></i>Delivery &amp; spend</a>
         </div>
-        <label class="form-label" for="whatsapp_number">Institute WhatsApp number</label>
-        <input class="form-control" id="whatsapp_number" name="whatsapp_number" type="tel" inputmode="tel" pattern="\+?[0-9 ]+" maxlength="20" placeholder="03001234567" title="Digits only, with an optional leading +" value="{{ old('whatsapp_number', $whatsapp['number'] !== '' ? '+'.$whatsapp['number'] : '') }}">
-        @error('whatsapp_number')<p class="text-danger mb-0">{{ $message }}</p>@enderror
-        <p class="form-text mb-0">Required to switch reminders on. When off, the daily scheduler sends nothing.</p>
+        <input type="hidden" name="whatsapp_section" value="1">
+        <div class="form-check form-switch mb-1">
+            <input class="form-check-input" type="checkbox" role="switch" id="whatsapp_enabled" name="whatsapp_enabled" value="1" @checked(old('whatsapp_enabled', $whatsapp['enabled']))>
+            <label class="form-check-label" for="whatsapp_enabled"><strong>Automatic fee reminders</strong></label>
+        </div>
+        <p class="form-text mt-0 mb-3">The scheduler runs every day at 10:00 and sends a WhatsApp reminder to students with an unpaid installment. When off, it sends nothing. Manual reminders from Fee Management still work.</p>
+        <label class="form-label" for="whatsapp_days_before">Days before due date</label>
+        <input class="form-control" id="whatsapp_days_before" name="whatsapp_days_before" type="number" min="0" max="30" step="1" value="{{ old('whatsapp_days_before', $whatsapp['days_before']) }}" required>
+        @error('whatsapp_days_before')<p class="text-danger mb-0">{{ $message }}</p>@enderror
+        <p class="form-text mb-0">How many days before the due date the early reminder goes. 0 = no early reminder.</p>
+        @unless($integrations['whatsapp']['configured'])
+            <p class="text-warning-emphasis small mt-2 mb-0"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>WhatsApp API is not set in .env, so nothing will be sent yet.</p>
+        @endunless
     </section>
     @if(request()->query('show') === 'true')
         <section class="card card-body mb-3">

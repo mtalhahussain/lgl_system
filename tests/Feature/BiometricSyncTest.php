@@ -48,7 +48,7 @@ class BiometricSyncTest extends TestCase
 
     private function device(): BiometricDevice
     {
-        $this->actingAs($this->admin)->post('/biometric/devices', ['name' => 'Main gate', 'timezone' => 'Asia/Karachi'])->assertRedirect('/biometric');
+        $this->actingAs($this->admin)->post('/biometric/devices', ['name' => 'Main gate', 'timezone' => 'Asia/Karachi'])->assertRedirectContains('/biometric#device-');
 
         return BiometricDevice::latest('id')->firstOrFail()->makeVisible(['bridge_token']);
     }

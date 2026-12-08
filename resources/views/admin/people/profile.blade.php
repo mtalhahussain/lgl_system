@@ -181,6 +181,12 @@
                     </tbody>
                 </table></div>
             </section>
+            @if($reminders ?? null)
+                <section class="panel" aria-labelledby="reminders-heading">
+                    <div class="panel-heading"><h2 id="reminders-heading"><i class="fab fa-whatsapp me-1 text-success" aria-hidden="true"></i>WhatsApp reminders</h2><span class="page-subtitle">Latest {{ $reminders->count() }}</span></div>
+                    <div class="pad-panel-body-lg">@include('whatsapp.partials.history', ['messages' => $reminders, 'showBatch' => true])</div>
+                </section>
+            @endif
         @endif
     </div>
 </div>

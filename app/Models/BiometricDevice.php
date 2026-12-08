@@ -22,7 +22,12 @@ class BiometricDevice extends Model
             $device->webhook_token ??= self::newToken();
             $device->bridge_token ??= self::newToken();
         });
-        static::deleting(fn () => throw new \LogicException('Deactivate a device instead of deleting it; its punch history is retained.'));
+        // Only a machine that never recorded a punch may be deleted; one with history is deactivated instead.
+        static::deleting(function (self $device) {
+            if ($device->punches()->exists()) {
+                throw new \LogicException('Deactivate a device with punch history instead of deleting it; its punches are retained.');
+            }
+        });
     }
 
     public static function newToken(): string

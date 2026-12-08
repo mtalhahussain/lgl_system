@@ -135,24 +135,52 @@ class WhatsAppReminderTest extends TestCase
         $this->actingAs($this->student)->get('/whatsapp')->assertForbidden();
     }
 
-    public function test_settings_page_test_message_and_log(): void
+    public function test_reminder_history_shows_on_ledger_and_profile_for_admin_only(): void
     {
-        $this->get('/whatsapp')->assertOk()->assertSee('WhatsApp is not connected yet')->assertSee('Assalam o Alaikum {{1}}', false);
-        $this->put('/whatsapp/settings', ['days_before' => 2, 'template' => 'Bad Name', 'language' => 'en'])->assertSessionHasErrors('template');
-        // The hidden config form no longer switches reminders; that lives on Settings.
-        $this->put('/whatsapp/settings', ['enabled' => 1, 'days_before' => 2, 'template' => 'lgl_fee_due', 'language' => 'en_US'])->assertRedirect('/whatsapp');
+        $this->connect();
+        $this->fakeOk();
+        $this->post('/enrollments/'.$this->unpaid->id.'/whatsapp-reminder')->assertSessionHasNoErrors();
+        $other = User::factory()->create(['role' => 'student', 'is_active' => true, 'name' => 'Other Pupil']);
+        WhatsappMessage::create(['student_id' => $other->id, 'kind' => 'manual', 'phone' => '923001112223', 'template' => 'fee_reminder',
+            'params' => [$other->name, 'PKR 1', today()->format('d M Y')], 'status' => 'failed', 'error' => 'Other student error', 'sent_by' => $this->admin->id]);
+
+        $this->get('/fees')->assertOk()->assertSee('WhatsApp reminders')->assertSee('Sent by Admin')
+            ->assertSee(route('students.show', $this->student->id).'#reminders-heading', false);
+        $this->get('/fees/student/'.$this->student->id)->assertOk()->assertSee('WhatsApp reminders')->assertDontSee('Other student error');
+        $this->get('/students/'.$this->student->id)->assertOk()->assertSee('reminders-heading', false)
+            ->assertSee('A1 Morning')->assertSee($this->admin->name)->assertDontSee('Other student error');
+
+        $this->actingAs($this->student)->get('/fees/student/'.$this->student->id)->assertOk()
+            ->assertDontSee('WhatsApp reminders')->assertDontSee('Send WhatsApp reminder');
+        $this->get('/students/'.$this->student->id)->assertOk()->assertDontSee('reminders-heading', false);
+    }
+
+    public function test_setup_page_shows_config_only_with_template_matching_what_is_sent(): void
+    {
+        WhatsappMessage::create(['student_id' => $this->student->id, 'kind' => 'manual', 'phone' => '923001234567', 'template' => 'fee_reminder',
+            'params' => ['x'], 'status' => 'failed', 'error' => 'Listed error text']);
+        $page = $this->get('/whatsapp')->assertOk()->assertSee('WhatsApp is not connected yet')->assertSee('Setup steps')
+            ->assertSee(FeeReminderService::SUGGESTED_TEMPLATE)->assertSee('Course name · batch name')
+            ->assertDontSee('Listed error text')->assertDontSee('level · batch');
+        // Preview is the suggested template filled with exactly the values the test message sends.
+        $sample = app(FeeReminderService::class)->sampleParams($this->admin);
+        $this->assertSame([$this->admin->name, 'German A1 · A1 Morning', institute_name()], [$sample[0], $sample[3], $sample[4]]);
+        $page->assertSee(FeeReminderService::preview($sample));
+        $this->get('/whatsapp?export=csv')->assertOk()->assertHeaderMissing('content-disposition');
+
+        $this->put('/whatsapp/settings', ['template' => 'Bad Name', 'language' => 'en'])->assertSessionHasErrors('template');
+        // This form keeps template details only; on/off and days before live on Settings.
+        $this->put('/whatsapp/settings', ['enabled' => 1, 'days_before' => 9, 'template' => 'lgl_fee_due', 'language' => 'en_US'])->assertRedirect('/whatsapp');
         $settings = app(FeeReminderService::class)->settings();
-        $this->assertSame([false, 2, false, 'lgl_fee_due', 'en_US', ''], array_values($settings));
+        $this->assertSame([false, 3, false, 'lgl_fee_due', 'en_US', ''], array_values($settings));
         $this->assertDatabaseHas('audit_logs', ['action' => 'whatsapp.settings_updated']);
 
         config(['whatsapp.token' => 'test-token', 'whatsapp.phone_number_id' => '1234567890']);
         $this->fakeOk();
         $this->post('/whatsapp/test', ['phone' => '+92 300 7654321'])->assertSessionHas('success');
-        $test = WhatsappMessage::sole();
-        $this->assertSame(['test', null, '923007654321', 'lgl_fee_due'], [$test->kind, $test->student_id, $test->phone, $test->template]);
-        $this->get('/whatsapp')->assertOk()->assertSee('Test message')->assertSee('923007654321')->assertDontSee('WhatsApp is not connected yet');
-        $this->get('/whatsapp?status=failed')->assertOk()->assertDontSee('923007654321');
-        $this->get('/whatsapp?export=csv')->assertOk();
+        $test = WhatsappMessage::where('kind', 'test')->sole();
+        $this->assertSame([null, '923007654321', 'lgl_fee_due', $sample], [$test->student_id, $test->phone, $test->template, $test->params]);
+        $this->get('/whatsapp')->assertOk()->assertDontSee('WhatsApp is not connected yet');
     }
 
     public function test_integrations_live_under_settings_not_the_sidebar(): void
@@ -166,30 +194,37 @@ class WhatsAppReminderTest extends TestCase
         $this->get('/biometric')->assertOk()->assertSee('Back to Settings');
     }
 
-    public function test_admin_switches_reminders_and_sets_number_on_settings(): void
+    public function test_admin_switches_reminders_and_sets_days_before_on_settings(): void
     {
-        $this->get('/settings')->assertOk()->assertSee('Send fee reminders to students')->assertSee('Institute WhatsApp number');
-        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1, 'whatsapp_number' => ''])->assertSessionHasErrors('whatsapp_number');
-        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_number' => '12'])->assertSessionHasErrors('whatsapp_number');
+        $this->get('/settings')->assertOk()->assertSee('Automatic fee reminders')->assertSee('every day at 10:00')
+            ->assertSee('name="whatsapp_days_before"', false)->assertDontSee('name="whatsapp_number"', false)
+            ->assertSee('WhatsApp API is not set in .env');
+        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1])->assertSessionHasErrors('whatsapp_days_before');
+        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1, 'whatsapp_days_before' => 31])->assertSessionHasErrors('whatsapp_days_before');
+        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1, 'whatsapp_days_before' => 'x'])->assertSessionHasErrors('whatsapp_days_before');
         $this->assertFalse(app(FeeReminderService::class)->settings()['enabled']);
 
-        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1, 'whatsapp_number' => '0300 7654321'])->assertSessionHasNoErrors();
+        // No phone number is needed: the sender comes from .env.
+        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1, 'whatsapp_days_before' => 5])->assertSessionHasNoErrors();
         $settings = app(FeeReminderService::class)->settings();
-        $this->assertSame([true, '923007654321'], [$settings['enabled'], $settings['number']]);
+        $this->assertSame([true, 5], [$settings['enabled'], $settings['days_before']]);
         $this->assertDatabaseHas('audit_logs', ['action' => 'whatsapp.settings_updated']);
-        // The number shows in the hidden integrations area and prefills the test number.
-        $this->get('/settings?show=true')->assertSee('Automatic reminders on')->assertSee('+923007654321');
-        $this->get('/whatsapp')->assertOk()->assertSee('value="+923007654321"', false);
+        $this->get('/settings')->assertSee('value="5"', false);
+        $this->get('/settings?show=true')->assertSee('Automatic reminders on');
+        $this->get('/whatsapp')->assertOk()->assertSee('5 days before');
+        config(['whatsapp.token' => 'test-token', 'whatsapp.phone_number_id' => '1234567890']);
+        $this->get('/settings')->assertDontSee('WhatsApp API is not set in .env');
 
         // Other settings saves leave reminders alone; the card posted without the switch turns them off.
         $this->put('/settings', ['institute_name' => 'LGL'])->assertSessionHasNoErrors();
-        $this->assertTrue(app(FeeReminderService::class)->settings()['enabled']);
-        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_number' => '+923007654321'])->assertSessionHasNoErrors();
-        $this->assertFalse(app(FeeReminderService::class)->settings()['enabled']);
+        $this->assertSame([true, 5], array_values(array_intersect_key(app(FeeReminderService::class)->settings(), ['enabled' => 1, 'days_before' => 1])));
+        $this->put('/settings', ['whatsapp_section' => 1, 'whatsapp_days_before' => 0])->assertSessionHasNoErrors();
+        $settings = app(FeeReminderService::class)->settings();
+        $this->assertSame([false, 0], [$settings['enabled'], $settings['days_before']]);
         $this->artisan('fees:whatsapp-reminders')->assertFailed();
         $this->assertSame(0, WhatsappMessage::count());
 
-        $this->actingAs($this->student)->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1, 'whatsapp_number' => '03001234567'])->assertForbidden();
+        $this->actingAs($this->student)->put('/settings', ['whatsapp_section' => 1, 'whatsapp_enabled' => 1, 'whatsapp_days_before' => 3])->assertForbidden();
     }
 
     public function test_phone_numbers_are_normalised_to_international_form(): void

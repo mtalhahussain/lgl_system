@@ -10,7 +10,10 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         channels: __DIR__.'/../routes/channels.php',
-        then: fn () => \Illuminate\Support\Facades\Route::group([], __DIR__.'/../routes/biometric.php'),
+        then: function () {
+            \Illuminate\Support\Facades\Route::group([], __DIR__.'/../routes/biometric.php');
+            \Illuminate\Support\Facades\Route::group([], __DIR__.'/../routes/webhooks.php');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([

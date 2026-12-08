@@ -7,6 +7,7 @@ use App\Models\Batch;
 use App\Models\ClassSession;
 use App\Models\Course;
 use App\Models\User;
+use App\Models\WhatsappMessage;
 use App\Services\AttendanceService;
 use App\Services\EnrollmentService;
 use App\Services\FeeCalculatorService;
@@ -123,8 +124,11 @@ class StudentController extends Controller
         }
 
         $student->load('enrollments.batch.course');
+        $reminders = can_route('whatsapp.index')
+            ? WhatsappMessage::with(['enrollment.batch:id,name', 'sender:id,name'])->where('student_id', $student->id)->latest('id')->limit(25)->get()
+            : null;
 
-        return view('admin.people.profile', ['person' => $student, 'kind' => 'students', 'enrollments' => $student->enrollments, 'batches' => collect()]);
+        return view('admin.people.profile', ['person' => $student, 'kind' => 'students', 'enrollments' => $student->enrollments, 'batches' => collect(), 'reminders' => $reminders]);
     }
 
     public function edit(User $student)

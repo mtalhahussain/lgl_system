@@ -10,6 +10,7 @@ use App\Models\FeeRefund;
 use App\Models\Payment;
 use App\Models\PaymentReversal;
 use App\Models\User;
+use App\Models\WhatsappMessage;
 use App\Services\OverviewService;
 use App\Services\PaymentService;
 use App\Support\ListQuery;
@@ -90,7 +91,11 @@ class FeeController extends Controller
             ->when($batch, fn ($query) => $query->whereHas('enrollment', fn ($enrollment) => $enrollment->where('batch_id', $batch->id)))
             ->orderByDesc('id')->paginate(20, ['*'], 'refunds_page')->withQueryString();
 
-        return view('fees.ledger', compact('enrollments', 'payments', 'refunds', 'student', 'batch', 'kpis', 'filters'));
+        $reminders = can_route('whatsapp.index')
+            ? WhatsappMessage::recentByEnrollment($enrollments->getCollection()->pluck('id')->all())
+            : collect();
+
+        return view('fees.ledger', compact('enrollments', 'payments', 'refunds', 'student', 'batch', 'kpis', 'filters', 'reminders'));
     }
 
     public function pay(Request $request, FeeInstallment $installment, PaymentService $service)

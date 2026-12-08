@@ -49,9 +49,10 @@ export function initCopyLinks() {
                 input.select();
                 try { copied = document.execCommand('copy'); } catch { /* Keep link selected. */ }
             }
-            if (status) status.textContent = copied ? '' : 'Select the link and copy it manually.';
-            button.textContent = copied ? 'Copied!' : 'Copy link';
-            setTimeout(() => { button.textContent = 'Copy link'; }, 2000);
+            const label = button.dataset.copyLabel || 'Copy link';
+            if (status) status.textContent = copied ? '' : 'Select the text and copy it manually.';
+            button.textContent = copied ? 'Copied!' : label;
+            setTimeout(() => { button.textContent = label; }, 2000);
         });
     });
 }

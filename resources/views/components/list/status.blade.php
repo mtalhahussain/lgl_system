@@ -1,9 +1,9 @@
 @props(['value', 'label' => null])
 @php
     $tone = match ((string) $value) {
-        'active', 'paid', 'ongoing', 'present', 'Active' => 'ok',
+        'active', 'paid', 'ongoing', 'present', 'Active', 'delivered', 'read' => 'ok',
         'due', 'partial', 'late', 'pending', 'upcoming', 'scheduled' => 'warn',
-        'overdue', 'inactive', 'absent', 'Inactive' => 'bad',
+        'overdue', 'inactive', 'absent', 'Inactive', 'failed' => 'bad',
         'cancelled', 'dropped', 'withdrawn', 'transferred', 'excused', 'reversed' => 'muted',
         default => 'info',
     };

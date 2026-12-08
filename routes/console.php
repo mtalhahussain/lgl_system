@@ -17,4 +17,6 @@ Schedule::command('batches:sync-status')->dailyAt('00:05')->withoutOverlapping()
 Schedule::command('batches:ending-alerts')->dailyAt('08:00')->withoutOverlapping();
 // Does nothing until Admin switches reminders on and WHATSAPP_* credentials are set.
 Schedule::command('fees:whatsapp-reminders')->dailyAt('10:00')->withoutOverlapping();
+// Copies Meta's approximate WhatsApp spend; skips quietly until WHATSAPP_BUSINESS_ACCOUNT_ID is set.
+Schedule::command('whatsapp:sync-costs')->dailyAt('06:30')->withoutOverlapping();
 

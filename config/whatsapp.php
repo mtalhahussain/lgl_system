@@ -4,6 +4,10 @@
 return [
     'token' => env('WHATSAPP_TOKEN'),
     'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+    // Meta App Secret: signs delivery-status webhooks (X-Hub-Signature-256). Without it webhooks are refused.
+    'app_secret' => env('WHATSAPP_APP_SECRET'),
+    // WhatsApp Business Account ID: needed only to read approximate spend (pricing_analytics).
+    'business_account_id' => env('WHATSAPP_BUSINESS_ACCOUNT_ID'),
     'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
     'version' => env('WHATSAPP_VERSION', 'v20.0'),
     'base_url' => 'https://graph.facebook.com',

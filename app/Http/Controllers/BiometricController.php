@@ -12,6 +12,8 @@ use App\Models\User;
 use App\Support\ListQuery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /** Admin: attendance machines, punch log and teacher daily attendance. */
 class BiometricController extends Controller
@@ -42,7 +44,9 @@ class BiometricController extends Controller
         $filters = [['name' => 'result', 'label' => 'Result', 'options' => BiometricPunch::RESULTS],
             ['name' => 'device', 'label' => 'Machine', 'options' => $devices->pluck('name', 'id')],
             ['name' => 'from', 'label' => 'From', 'type' => 'date'], ['name' => 'to', 'label' => 'To', 'type' => 'date']];
-        $steps = $devices->mapWithKeys(fn ($device) => [$device->id => $driver->setupSteps($device, $request->root())]);
+        $connection = $devices->mapWithKeys(fn ($device) => [$device->id => $driver->connectionInfo($device, $request->root())]);
+        // Punch history decides whether a machine can be deleted (no history) or only deactivated.
+        $punchCounts = BiometricPunch::selectRaw('biometric_device_id, COUNT(*) as total')->groupBy('biometric_device_id')->pluck('total', 'biometric_device_id');
         // Connection check + recent sync log, built from data the server already has (no bridge-script change needed).
         $activity = $devices->mapWithKeys(fn ($device) => [$device->id => BiometricDeviceUser::with('user:id,name')
             ->where('biometric_device_id', $device->id)->whereIn('status', ['synced', 'failed'])
@@ -50,7 +54,8 @@ class BiometricController extends Controller
         $health = $devices->mapWithKeys(fn ($device) => [$device->id => $this->health($device, $sync[$device->id] ?? collect())]);
 
         return view('biometric.index', ['devices' => $devices, 'punches' => $list->paginate(25), 'kpis' => $kpis,
-            'filters' => $filters, 'steps' => $steps, 'sync' => $sync, 'failed' => $failed, 'activity' => $activity, 'health' => $health]);
+            'filters' => $filters, 'connection' => $connection, 'punchCounts' => $punchCounts, 'sync' => $sync, 'failed' => $failed,
+            'activity' => $activity, 'health' => $health]);
     }
 
     /**
@@ -114,7 +119,26 @@ class BiometricController extends Controller
         $queued = $sync->queueAll($device);
         $this->audit($request, 'biometric_device.created', $device, ['name' => $device->name, 'queued_users' => $queued]);
 
-        return redirect()->route('biometric.index')->with('success', "Machine added and {$queued} active students/teachers queued for it. Follow its setup steps below.");
+        return redirect()->to(route('biometric.index').'#device-'.$device->id)->with('success', "Machine added and {$queued} active students/teachers queued for it. Now follow its setup guide.");
+    }
+
+    /** Removes a machine added by mistake. One with punch history is kept for the record and can only be deactivated. */
+    public function destroy(Request $request, BiometricDevice $device)
+    {
+        $name = DB::transaction(function () use ($request, $device) {
+            $device = BiometricDevice::lockForUpdate()->findOrFail($device->id);
+            if ($device->punches()->exists()) {
+                throw ValidationException::withMessages(['device' => "{$device->name} has punch history, so it cannot be deleted. Deactivate it instead."]);
+            }
+            $queued = $device->machineUsers()->count();
+            $device->machineUsers()->delete();
+            $this->audit($request, 'biometric_device.deleted', $device, ['name' => $device->name, 'timezone' => $device->timezone, 'removed_queue_rows' => $queued]);
+            $device->delete();
+
+            return $device->name;
+        });
+
+        return redirect()->route('biometric.index')->with('success', "Machine {$name} deleted.");
     }
 
     public function resync(Request $request, BiometricDevice $device, MachineUserSync $sync)

@@ -121,8 +121,11 @@ class LeadFlowTest extends TestCase
             ->assertSee('aria-expanded="false"', false)
             ->assertSee('id="inquiry-link-panel" class="accordion-collapse collapse"', false)
             ->assertSee('data-copy-target="inquiry_link"', false)->assertSee(route('apply.form'), false);
+        // Without JavaScript the form reloads the page; the Public link panel then stays open.
         $this->get(route('leads.index', ['link_expiry' => '24h']))->assertOk()
-            ->assertSee('/inquiry?expires=', false)->assertSee('signature=', false);
+            ->assertSee('/inquiry?expires=', false)->assertSee('signature=', false)
+            ->assertSee('class="accordion-button"', false)->assertSee('aria-expanded="true"', false)
+            ->assertSee('id="inquiry-link-panel" class="accordion-collapse collapse show"', false);
     }
 
     public function test_ajax_link_generation_returns_signed_links_and_preserves_access_control(): void

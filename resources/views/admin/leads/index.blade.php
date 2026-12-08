@@ -13,12 +13,13 @@
     @if(can_route('leads.create'))<a href="{{ route('leads.create') }}" class="btn btn-primary"><i class="fas fa-plus me-1" aria-hidden="true"></i>Add lead</a>@endif
 </div>
 
+@php $linkPanelOpen = request()->has('link_expiry'); /* No-JS fallback: keep the panel open after a reload. */ @endphp
 <section class="accordion mb-3" id="inquiry-link-tools">
     <div class="accordion-item">
         <h2 class="accordion-header">
-            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#inquiry-link-panel" aria-expanded="false" aria-controls="inquiry-link-panel">Public link</button>
+            <button @class(['accordion-button', 'collapsed' => ! $linkPanelOpen]) type="button" data-bs-toggle="collapse" data-bs-target="#inquiry-link-panel" aria-expanded="{{ $linkPanelOpen ? 'true' : 'false' }}" aria-controls="inquiry-link-panel">Public link</button>
         </h2>
-        <div id="inquiry-link-panel" class="accordion-collapse collapse">
+        <div id="inquiry-link-panel" @class(['accordion-collapse', 'collapse', 'show' => $linkPanelOpen])>
             <div class="accordion-body">
     <form method="get" action="{{ route('leads.index') }}" class="mb-3" data-inquiry-link-form>
         @foreach(request()->only(['search', 'status', 'source']) as $name => $value)<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endforeach

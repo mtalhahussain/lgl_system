@@ -15,7 +15,7 @@ class SeederConsistencyTest extends TestCase
     public function test_demo_seeder_has_only_three_roles_and_reconciled_payments(): void
     {
         $this->seed();
-        $this->assertSame(23, User::count());
+        $this->assertSame(27, User::count()); // 1 admin + 6 teachers + 20 students
         $this->assertSame(['admin', 'student', 'teacher'], User::distinct()->orderBy('role')->pluck('role')->all());
         $this->assertSame('admin@admin.com', User::where('role', 'admin')->sole()->email);
         $this->assertSame(0, User::where('role', '!=', 'admin')->where('email', 'not like', '%@lgl.com')->count());

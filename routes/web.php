@@ -255,8 +255,10 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class
 
     // WhatsApp fee reminders (Meta Cloud API): Admin only.
     Route::get('/whatsapp', [WhatsAppReminderController::class, 'index'])->name('whatsapp.index')->middleware('role:admin');
+    Route::get('/whatsapp/usage', [WhatsAppReminderController::class, 'usage'])->name('whatsapp.usage')->middleware('role:admin');
     Route::put('/whatsapp/settings', [WhatsAppReminderController::class, 'updateSettings'])->name('whatsapp.settings')->middleware('role:admin');
     Route::post('/whatsapp/test', [WhatsAppReminderController::class, 'test'])->name('whatsapp.test')->middleware(['role:admin', 'throttle:10,1']);
+    Route::post('/whatsapp/costs/sync', [WhatsAppReminderController::class, 'syncCosts'])->name('whatsapp.costs.sync')->middleware(['role:admin', 'throttle:6,1']);
     Route::post('/enrollments/{enrollment}/whatsapp-reminder', [WhatsAppReminderController::class, 'sendForEnrollment'])
         ->name('whatsapp.enrollment')->middleware(['role:admin', 'throttle:30,1']);
 
@@ -291,6 +293,8 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class
         ->name('biometric.store')->middleware('role:admin');
     Route::put('/biometric/devices/{device}', [BiometricController::class, 'update'])
         ->name('biometric.update')->middleware('role:admin');
+    Route::delete('/biometric/devices/{device}', [BiometricController::class, 'destroy'])
+        ->name('biometric.destroy')->middleware('role:admin');
     Route::post('/biometric/devices/{device}/token', [BiometricController::class, 'regenerate'])
         ->name('biometric.regenerate')->middleware('role:admin');
     Route::get('/biometric/teachers', [BiometricController::class, 'teachers'])

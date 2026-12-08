@@ -49,3 +49,14 @@
 .conn-log th{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:650}
 .conn-log time{font-variant-numeric:tabular-nums;color:var(--muted)}
 .conn-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.setup-steps{counter-reset:step;list-style:none;padding:0;margin:0}
+.setup-steps>li{counter-increment:step;position:relative;padding:0 0 18px 42px;margin:0;border-left:2px solid var(--line);margin-left:13px}
+.setup-steps>li:last-child{border-left-color:transparent;padding-bottom:0}
+.setup-steps>li::before{content:counter(step);position:absolute;left:-15px;top:-2px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.setup-steps>li.is-done::before{content:"\2713";background:#127a46}
+.setup-steps h3{font-size:14px;font-weight:650;margin:2px 0 6px;color:var(--ink)}
+.setup-steps p{font-size:13px;margin-bottom:8px}
+.setup-steps code{white-space:normal;word-break:break-all}
+.wa-preview{background:#e7f8e3;border:1px solid #c6ebbd;border-radius:10px 10px 10px 2px;padding:10px 13px;font-size:13px;margin:0 0 12px;max-width:520px}
+.copy-field{display:flex;gap:6px;align-items:stretch;margin-bottom:8px}
+.copy-field input{font-family:var(--bs-font-monospace);font-size:12.5px}

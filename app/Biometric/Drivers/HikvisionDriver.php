@@ -24,22 +24,18 @@ class HikvisionDriver
         return response('OK', 200);
     }
 
-    /** @return string[] ordered setup steps shown to the Admin */
-    public function setupSteps(BiometricDevice $device, string $baseUrl): array
+    /**
+     * What to type into the terminal's HTTP Listening screen, as separate values the Admin can copy.
+     *
+     * @return array{host:string,port:int,path:string,url:string,https:bool}
+     */
+    public function connectionInfo(BiometricDevice $device, string $baseUrl): array
     {
-        $host = parse_url($baseUrl, PHP_URL_HOST) ?: $baseUrl;
-        $port = parse_url($baseUrl, PHP_URL_PORT) ?: (str_starts_with($baseUrl, 'https') ? 443 : 80);
+        $https = str_starts_with($baseUrl, 'https');
 
-        return [
-            "Open the terminal's web page (or iVMS-4200) → Configuration → Network → Advanced Settings → HTTP Listening.",
-            "Destination IP / domain: {$host}   Port: {$port}",
-            'URL: '.$device->hookPath(),
-            '(Full URL, if the screen asks for one: '.rtrim($baseUrl, '/').$device->hookPath().')',
-            'Protocol: '.(str_starts_with($baseUrl, 'https') ? 'HTTPS (if the firmware supports it, otherwise ask your host for an HTTP URL)' : 'HTTP').'. Choose JSON as the event format. Save.',
-            'Under Event / Linkage, make sure Access Control events are uploaded to the listening host.',
-            "Set each student's and teacher's Employee No. on the terminal to the Machine Employee No. on their profile here, then enroll their face and fingerprint on the terminal.",
-            "Check the terminal's date, time and time zone. Make a test punch and look for it in the punch log below.",
-        ];
+        return ['host' => parse_url($baseUrl, PHP_URL_HOST) ?: $baseUrl,
+            'port' => parse_url($baseUrl, PHP_URL_PORT) ?: ($https ? 443 : 80),
+            'path' => $device->hookPath(), 'url' => rtrim($baseUrl, '/').$device->hookPath(), 'https' => $https];
     }
 
     /** @return PunchLog[] */

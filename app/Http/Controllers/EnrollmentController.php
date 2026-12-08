@@ -27,7 +27,8 @@ class EnrollmentController extends Controller
         
         // Route middleware limits this page to Admin.
         $statuses = ['active' => 'Active', 'completed' => 'Completed', 'dropped' => 'Withdrawn', 'transferred' => 'Transferred'];
-        $courses = \App\Models\Course::orderBy('name')->pluck('name', 'id');
+        $courses = \App\Models\Course::orderByRaw('level is null')->orderBy('level')->orderBy('name')->get(['id', 'name', 'level'])
+            ->mapWithKeys(fn ($course) => [$course->id => $course->level ?: $course->name]);
         $batches = \App\Models\Batch::orderBy('name')->pluck('name', 'id');
         $list = ListQuery::for(Enrollment::with(['student:id,name,email', 'batch:id,name,course_id', 'batch.course:id,name,level']), $request)
             ->search(['student.name', 'student.email'])
@@ -51,7 +52,7 @@ class EnrollmentController extends Controller
             ['label' => 'Completed', 'value' => $counts['completed'], 'icon' => 'fa-check'],
             ['label' => 'Withdrawn', 'value' => $counts['dropped'], 'icon' => 'fa-user-minus'],
             ['label' => 'Transferred', 'value' => $counts['transferred'], 'icon' => 'fa-right-left']];
-        $filters = [['name' => 'status', 'label' => 'Status', 'options' => $statuses], ['name' => 'course_id', 'label' => 'Course', 'options' => $courses],
+        $filters = [['name' => 'status', 'label' => 'Status', 'options' => $statuses], ['name' => 'course_id', 'label' => 'Level', 'options' => $courses],
             ['name' => 'batch_id', 'label' => 'Batch', 'options' => $batches],
             ['name' => 'from', 'label' => 'Admitted from', 'type' => 'date'], ['name' => 'to', 'label' => 'Admitted to', 'type' => 'date']];
 

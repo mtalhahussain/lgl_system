@@ -1,6 +1,6 @@
 # LGL institute management
 
-Meta WhatsApp callback verification is available at public GET `/webhooks/whatsapp`. Set a private `WHATSAPP_VERIFY_TOKEN` in the deployment `.env`, run `php artisan config:cache`, and enter the same value as Meta's Verify token with callback URL `https://YOUR-DOMAIN/webhooks/whatsapp`. Valid subscribe requests return the exact plain-text challenge; missing/invalid tokens fail closed. This endpoint verifies the callback only; POST message/delivery/read event ingestion is not implemented.
+Meta WhatsApp callback verification is available at public GET `/webhooks/whatsapp`. Set a private `WHATSAPP_VERIFY_TOKEN` in the deployment `.env`, run `php artisan config:cache`, and enter the same value as Meta's Verify token with callback URL `https://YOUR-DOMAIN/webhooks/whatsapp`. Valid subscribe requests return the exact plain-text challenge; missing/invalid tokens fail closed. Delivery status arrives on POST to the same URL: also set `WHATSAPP_APP_SECRET` (Meta App Secret) and subscribe the `messages` field. For approximate spend set `WHATSAPP_BUSINESS_ACCOUNT_ID`; `whatsapp:sync-costs` runs daily. Run `php artisan migrate` for 2026_12_08_000001 before enabling.
 
 Class attendance shows an explanation when no students are eligible on the class date, without a Save form. Correction reason appears only when saved attendance exists and is required only when changing saved status or notes.
 
@@ -89,7 +89,7 @@ The login page fills the desktop viewport edge to edge. An uploaded Settings log
 
 Admin can sell a multi-level package (2–4 consecutive levels, e.g. A1 + A2, A1 to B1, A1 to B2) from Enrollments > Multi-level package. Admin enters the agreed price per sale (package or student-specific discount), chooses full payment now or monthly installments per level, and the system reserves every seat and splits the price exactly across level ledgers. Normal module-wise admission remains available. Per-student teachers are paid monthly per batch (rate × students that month) from Teacher Payroll > Generate month.
 
-Exam-based institute certificates are the next requested extension. Design is recorded under E01 in docs/TASKS.md; passing-rule clarification is pending and the legacy exam/certificate modules remain inactive.
+Exams (four sections, each with its own passing marks; Admin and assigned Teachers create them) and level-specific certificates with saved paragraph snapshots are active; see docs/PROJECT.md. The original E01 design note in docs/TASKS.md is historical.
 
 Student exam announcements open My Result, showing a Scheduled state for ungraded exams in their enrolled batches. A separate Results section appears only after marks are recorded for that student. Existing exam notifications with staff-only exam URLs are adapted when shown in the bell or notification history; stored notifications remain unchanged. The current workflow records marks through Teacher/Admin; it does not provide online question attempts.
 

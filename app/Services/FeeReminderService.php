@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Batch;
 use App\Models\Enrollment;
 use App\Models\FeeInstallment;
 use App\Models\Setting;
@@ -13,7 +14,39 @@ use Illuminate\Validation\ValidationException;
 /** WhatsApp fee reminders: automatic (before/on due date, once each) and Admin manual sends. */
 class FeeReminderService
 {
+    /** Suggested Meta template body; {{n}} are the positional values built by bodyParams(). */
+    public const SUGGESTED_TEMPLATE = 'Assalam o Alaikum {{1}}, this is a reminder from {{5}}: your fee installment of {{2}} for {{4}} is due on {{3}}. Please ignore this message if you have already paid.';
+
+    /** What each template variable holds, in the order sent to Meta. */
+    public const VARIABLES = [1 => 'Student name', 2 => 'Outstanding installment amount', 3 => 'Due date',
+        4 => 'Course name · batch name', 5 => 'Institute name'];
+
     public function __construct(private WhatsAppService $whatsApp) {}
+
+    /** The five template values, in order: the single source for real reminders and the test message. */
+    public static function bodyParams(string $studentName, string $amount, \DateTimeInterface $dueDate, ?Batch $batch): array
+    {
+        return [$studentName, currency_format($amount), $dueDate->format('d M Y'),
+            trim(($batch?->course?->name ?? 'Course').' · '.($batch?->name ?? '')), institute_name()];
+    }
+
+    /** Values the test message uses: the Admin's name and a real running batch when one exists. */
+    public function sampleParams(User $actor): array
+    {
+        $batch = Batch::with('course:id,name')->where('status', 'ongoing')->orderBy('id')->first();
+        if (! $batch) {
+            $batch = new Batch(['name' => 'Sample batch']);
+            $batch->setRelation('course', new \App\Models\Course(['name' => 'German for Beginners']));
+        }
+
+        return self::bodyParams($actor->name, '5000', today()->addDays(3), $batch);
+    }
+
+    /** The suggested template filled with $params, as the student would read it. */
+    public static function preview(array $params): string
+    {
+        return strtr(self::SUGGESTED_TEMPLATE, collect($params)->mapWithKeys(fn ($value, $i) => ['{{'.($i + 1).'}}' => (string) $value])->all());
+    }
 
     public function settings(): array
     {
@@ -71,7 +104,7 @@ class FeeReminderService
     public function sendTest(string $phone, User $actor): WhatsappMessage
     {
         abort_unless($actor->isAdmin() && $actor->is_active, 403);
-        $params = [$actor->name, currency_format('5000'), today()->format('d M Y'), 'German A1 · Sample batch', institute_name()];
+        $params = $this->sampleParams($actor);
 
         return $this->send(null, null, null, 'test', null, $phone, $params, $actor);
     }
@@ -82,8 +115,7 @@ class FeeReminderService
         $enrollment = $installment->enrollment;
         $student = $enrollment->student;
         $batch = $enrollment->batch;
-        $params = [$student->name, currency_format($installment->outstanding_amount), $installment->due_date->format('d M Y'),
-            trim(($batch?->course?->name ?? 'Course').' · '.($batch?->name ?? '')), institute_name()];
+        $params = self::bodyParams($student->name, (string) $installment->outstanding_amount, $installment->due_date, $batch);
 
         return $this->send($student->id, $enrollment->id, $installment->id, $kind, $key, $student->phone, $params, $actor);
     }

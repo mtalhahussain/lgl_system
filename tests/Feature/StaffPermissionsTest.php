@@ -97,7 +97,7 @@ class StaffPermissionsTest extends TestCase
             ->get()->map(fn ($row) => $row->module.'.'.$row->action)->all());
 
         $this->actingAs($this->staff);
-        foreach (['/payroll', '/accounts', '/accounts/create', '/accounts/permissions', '/settings', '/whatsapp', '/biometric', '/staff/create', '/admin/dashboard'] as $url) {
+        foreach (['/payroll', '/accounts', '/accounts/create', '/accounts/permissions', '/settings', '/whatsapp', '/whatsapp/usage', '/biometric', '/staff/create', '/admin/dashboard'] as $url) {
             $this->get($url)->assertForbidden();
         }
         $this->put('/accounts/permissions', ['permissions' => ['staff' => ['leads' => ['view' => '1']]]])->assertForbidden();

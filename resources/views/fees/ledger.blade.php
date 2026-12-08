@@ -66,10 +66,17 @@
                                 </table>
                                 <p class="cell-sub mt-2">Agreed {{ currency_format($enrollment->total_fee) }}; discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id) <a href="{{ route('enrollments.show', $enrollment) }}#fee-heading">Edit discount</a>@endif
                                 @if($enrollment->enrollment_package_id)<a href="{{ route('enrollment-packages.show', $enrollment->enrollment_package_id) }}">Package agreement</a>@endif</p>
+                                @if(can_route('whatsapp.index'))
+                                    <div class="d-flex justify-content-between align-items-baseline mt-3">
+                                        <h2 class="h6 mb-2"><i class="fab fa-whatsapp me-1 text-success" aria-hidden="true"></i>WhatsApp reminders</h2>
+                                        <a class="link-mini" href="{{ route('students.show', $enrollment->student_id) }}#reminders-heading">All for student <i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></a>
+                                    </div>
+                                    @include('whatsapp.partials.history', ['messages' => $reminders->get($enrollment->id, collect())])
+                                @endif
                             </div>
                             @if(can_route('fees.pay') && $enrollment->status !== 'transferred')
                                 <div class="col-lg-6">
-                                    @if(\App\Support\Money::minor($enrollment->remaining_fee) > 0)
+                                    @if(can_route('whatsapp.enrollment') && \App\Support\Money::minor($enrollment->remaining_fee) > 0)
                                         <form method="post" action="{{ route('whatsapp.enrollment', $enrollment) }}" class="mb-3" data-confirm="Send a WhatsApp fee reminder to {{ $enrollment->student?->name }} for the earliest unpaid installment?">
                                             @csrf
                                             <button class="btn btn-outline-success btn-sm"><i class="fab fa-whatsapp me-1" aria-hidden="true"></i>Send WhatsApp reminder</button>

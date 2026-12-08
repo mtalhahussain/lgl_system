@@ -149,7 +149,8 @@ class BiometricAttendanceTest extends TestCase
         $this->get('/biometric/teachers?month=2026-11')->assertOk()->assertSee('Teacher Tina')->assertDontSee('Student Sara')
             ->assertViewHas('days', fn ($days) => $days->count() === 1 && $days->first()->user_id === $this->teacher->id && $days->first()->punches === 2);
 
-        $this->post('/biometric/devices', ['name' => 'Back door', 'timezone' => 'Asia/Karachi'])->assertRedirect('/biometric');
+        $this->post('/biometric/devices', ['name' => 'Back door', 'timezone' => 'Asia/Karachi'])
+            ->assertRedirect(route('biometric.index').'#device-'.BiometricDevice::where('name', 'Back door')->value('id'));
         $this->post('/biometric/devices', ['name' => 'Bad', 'timezone' => 'Mars/Base'])->assertSessionHasErrors('timezone');
         $old = $this->device->webhook_token;
         $this->post('/biometric/devices/'.$this->device->id.'/token')->assertRedirect('/biometric');
@@ -163,6 +164,32 @@ class BiometricAttendanceTest extends TestCase
         $this->actingAs($this->student)->get('/biometric')->assertForbidden();
         $this->expectException(\LogicException::class);
         BiometricPunch::first()->delete();
+    }
+
+    public function test_admin_deletes_only_a_machine_without_punch_history(): void
+    {
+        $this->actingAs($this->admin);
+        $this->push($this->event('42', '2026-11-03T08:50:00'));
+        $spare = BiometricDevice::create(['name' => 'Spare gate', 'timezone' => 'Asia/Karachi', 'is_active' => true]);
+        app(\App\Biometric\MachineUserSync::class)->queueAll($spare);
+        $this->assertGreaterThan(0, $spare->machineUsers()->count());
+
+        $this->get('/biometric')->assertOk()->assertSee('How a machine connects')->assertSee('Setup guide')
+            ->assertSee('Delete machine Spare gate?')->assertDontSee('Delete machine Main gate?')
+            ->assertSee('cannot be deleted');
+
+        $this->actingAs($this->teacher)->delete('/biometric/devices/'.$spare->id)->assertForbidden();
+        $this->actingAs($this->admin)->delete('/biometric/devices/'.$this->device->id)->assertSessionHasErrors('device');
+        $this->assertDatabaseHas('biometric_devices', ['id' => $this->device->id]);
+        $this->assertSame(1, BiometricPunch::count());
+
+        $this->delete('/biometric/devices/'.$spare->id)->assertRedirect('/biometric')->assertSessionHas('success', 'Machine Spare gate deleted.');
+        $this->assertDatabaseMissing('biometric_devices', ['id' => $spare->id]);
+        $this->assertDatabaseMissing('biometric_device_users', ['biometric_device_id' => $spare->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'biometric_device.deleted', 'subject_id' => $spare->id]);
+
+        $this->expectException(\LogicException::class);
+        $this->device->delete();
     }
 
     public function test_profiles_ignore_posted_machine_number_and_keep_the_automatic_one(): void

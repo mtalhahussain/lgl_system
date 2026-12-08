@@ -1,7 +1,7 @@
 @extends('layouts.admin')
 @section('title', 'WhatsApp Delivery & Spend')
 @section('content')
-<x-list.header icon="fab fa-whatsapp" title="WhatsApp Delivery &amp; Spend" eyebrow="Settings" subtitle="How many fee reminders reached students and what WhatsApp charged">
+<x-list.header icon="fab fa-whatsapp" title="WhatsApp Delivery & Spend" eyebrow="Settings" subtitle="How many fee reminders reached students and what WhatsApp charged">
     <a class="btn btn-outline-secondary" href="{{ route('settings.index') }}#whatsapp-settings-heading"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Back to Settings</a>
 </x-list.header>
 <form method="get" action="{{ route('whatsapp.usage') }}" class="d-flex flex-wrap align-items-end gap-2 mb-3" aria-label="Choose month">

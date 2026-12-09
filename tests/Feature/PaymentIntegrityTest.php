@@ -75,6 +75,65 @@ class PaymentIntegrityTest extends TestCase
         }
     }
 
+    public function test_receipt_snapshots_all_remaining_dues_even_for_a_targeted_installment(): void
+    {
+        $rows = $this->enrollment->feeInstallments()->orderBy('id')->get();
+        foreach ($rows as $index => $row) {
+            $row->update(['due_date' => today()->addDays(($index - 1) * 10)]);
+        }
+        $key = (string) Str::uuid();
+        $service = app(PaymentService::class);
+        $payment = $service->pay($this->enrollment->id, '10.00', 'cash', $key, $this->admin, null, $rows[1]->id);
+        $snapshot = $payment->receipt_details['remaining_dues'];
+        $this->assertSame('90.01', $snapshot['balance']);
+        $this->assertCount(3, $snapshot['installments']);
+        $this->assertSame(['Overdue', 'Due today', 'Upcoming'], array_column($snapshot['installments'], 'status'));
+        $this->assertSame(\App\Support\Money::decimal(\App\Support\Money::minor($rows[1]->amount) - 1000), $snapshot['installments'][1]['amount']);
+        $this->get('/payments/'.$payment->id)->assertOk()->assertSee('Next payment')->assertSee('90.01')->assertSee('Next unpaid installment:')
+            ->assertDontSee('<table', false);
+        $this->payment('90.01');
+        $this->assertSame($snapshot, $payment->fresh()->receipt_details['remaining_dues']);
+        $replay = $service->pay($this->enrollment->id, '10.00', 'cash', $key, $this->admin, null, $rows[1]->id);
+        $this->assertSame($snapshot, $replay->receipt_details['remaining_dues']);
+        $latest = Payment::orderByDesc('id')->first();
+        $this->assertSame(['balance' => '0.00', 'installments' => []], $latest->receipt_details['remaining_dues']);
+        $this->get('/payments/'.$latest->id)->assertOk()->assertSee('No remaining installments');
+        $service->reverse($payment, $this->admin, 'Wrong payment reference');
+        $this->assertSame($snapshot, $payment->fresh()->receipt_details['remaining_dues']);
+    }
+
+    public function test_historical_receipt_does_not_present_current_dues_as_a_saved_balance(): void
+    {
+        $payment = $this->payment('10.00');
+        $details = $payment->receipt_details;
+        unset($details['remaining_dues']);
+        unset($details['fee_summary']);
+        // Simulate a pre-feature receipt without mutating it through the application.
+        \Illuminate\Support\Facades\DB::table('payments')->where('id', $payment->id)->update(['receipt_details' => json_encode($details)]);
+        $this->get('/payments/'.$payment->id)->assertOk()->assertSee('A balance snapshot was not saved')
+            ->assertSee('Current fee summary')->assertSee('Outstanding now')->assertDontSee('Discount given')->assertDontSee('Fee after discount')
+            ->assertDontSee('Outstanding after this payment');
+    }
+
+    public function test_fee_summary_shows_discount_and_stays_fixed_after_later_changes(): void
+    {
+        $service = app(PaymentService::class);
+        $service->changeDiscount($this->enrollment, '0', $this->admin, 'Agreed student discount', null, 2000);
+        $payment = $this->payment('10.00');
+        $expected = ['total_fee' => '100.01', 'discount' => '20.00', 'payable' => '80.01', 'paid' => '10.00', 'outstanding' => '70.01'];
+        $this->assertSame($expected, $payment->receipt_details['fee_summary']);
+        $this->get('/payments/'.$payment->id)->assertOk()->assertSee('Your fee summary')->assertSee('Total course fee')
+            ->assertSee('Discount given')->assertSee('Fee after discount')->assertSee('Total paid including this receipt')
+            ->assertSee('Outstanding after this payment')->assertSee('Paid on this receipt')->assertSee('70.01')
+            ->assertSee('receipt-title-head')->assertDontSee('class="doc-amount"', false)
+            ->assertDontSee('Applied to installments');
+        $this->payment('20.00');
+        $service->changeDiscount($this->enrollment->fresh(), '0', $this->admin, 'Additional student discount', null, 2500);
+        $service->reverse($payment, $this->admin, 'Wrong payment reference');
+        $this->assertSame($expected, $payment->fresh()->receipt_details['fee_summary']);
+        $this->get('/payments/'.$payment->id)->assertOk()->assertSee('70.01')->assertSee('Reversed');
+    }
+
     public function test_overpayment_rejected_without_any_financial_side_effect(): void
     {
         try {

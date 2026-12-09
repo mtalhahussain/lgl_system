@@ -172,6 +172,20 @@ h1 { font-size:25px; letter-spacing:-.7px; font-weight:700; margin-bottom:20px; 
 .doc-foot { padding:14px 28px; font-size:11px; color:var(--muted); background:#faf9f6; border-top:1px solid var(--line); }
 .doc-stamp { position:absolute; top:96px; right:34px; transform:rotate(-12deg); border:3px solid #d9534f; color:#d9534f; border-radius:8px; padding:4px 14px; font-weight:800; letter-spacing:2px; text-transform:uppercase; opacity:.75; pointer-events:none; }
 .doc-actions { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0; }
+.payment-receipt .doc-head { padding:18px 24px; }
+.payment-receipt .doc-rows { padding:4px 24px 12px; }
+.payment-receipt .doc-rows > div { padding:7px 0; }
+.payment-receipt .pad-receipt { padding:0 24px 12px; }
+.payment-receipt .doc-foot { padding:10px 24px; }
+@media print {
+    .payment-receipt .doc-card { break-inside:avoid; page-break-inside:avoid; }
+    .payment-receipt .doc-head { padding:12px 18px; }
+    .payment-receipt .doc-head h1 { font-size:20px; }
+    .payment-receipt .doc-rows { padding:2px 18px 8px; }
+    .payment-receipt .doc-rows > div { padding:5px 0; font-size:12px; }
+    .payment-receipt .pad-receipt { padding:0 18px 8px; }
+    .payment-receipt .doc-foot { padding:8px 18px; }
+}
 @media(max-width:575.98px) { .doc-amount { text-align:left; } .doc-head,.doc-rows,.doc-foot { padding-left:18px; padding-right:18px; } }
 @media print { .doc-wrap { max-width:none; } .doc-card { border:1px solid #ccc!important; } .doc-head { background:none; } }
 
@@ -271,6 +285,10 @@ h1 { font-size:25px; letter-spacing:-.7px; font-weight:700; margin-bottom:20px; 
 .receipt-doc-head h1 { grid-column:1 / -1; grid-row:2; margin:0; }
 .receipt-doc-head .doc-number { grid-column:1 / -1; grid-row:3; }
 .receipt-doc-head .doc-amount { grid-column:2; grid-row:1; text-align:right; }
+.payment-receipt .receipt-title-head { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; }
+.receipt-title { text-align:right; min-width:0; }
+.receipt-title h1 { margin:0 0 6px; }
+.receipt-title-head .document-brand-logo { max-width:min(240px,100%); max-height:110px; }
 .login-story-content { position:relative; z-index:1; margin-top:60px; }
 .login-kicker { display:flex; align-items:center; gap:10px; font-size:9px; letter-spacing:1.7px; color:#e7e5e4; font-weight:600; }
 .login-flag { display:inline-block; flex-shrink:0; width:23px; height:15px; border-radius:3px; background:linear-gradient(to bottom,#171717 0 33.33%,#dd0000 33.33% 66.66%,#ffce00 66.66%); }

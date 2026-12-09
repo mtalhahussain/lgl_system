@@ -51,11 +51,36 @@ class PaymentService
                 if ($minor > $available) {
                     throw ValidationException::withMessages(['amount' => 'Payment exceeds the outstanding scheduled amount.']);
                 }
+                // Capture the post-payment schedule before creating the immutable receipt.
+                $remainingToAllocate = $minor;
+                $balance = 0;
+                $pending = [];
+                foreach ($enrollment->feeInstallments()->orderBy('due_date')->orderBy('id')->lockForUpdate()->get() as $row) {
+                    $outstanding = Money::minor($row->outstanding_amount);
+                    if ($installmentId === null || $row->id === $installmentId) {
+                        $allocated = min($remainingToAllocate, $outstanding);
+                        $outstanding -= $allocated;
+                        $remainingToAllocate -= $allocated;
+                    }
+                    if ($outstanding > 0) {
+                        $balance += $outstanding;
+                        $pending[] = ['due_date' => $row->due_date->toDateString(),
+                            'amount' => Money::decimal($outstanding),
+                            'status' => $row->due_date->lt(today()) ? 'Overdue' : ($row->due_date->isToday() ? 'Due today' : 'Upcoming')];
+                    }
+                }
                 $payment = Payment::create(['enrollment_id' => $enrollment->id, 'amount' => Money::decimal($minor),
                     'method' => $method, 'reference' => $reference, 'paid_at' => now(), 'received_by' => $actor->id,
                     'receipt_number' => 'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
                     'receipt_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
                         'batch_name' => $enrollment->batch->name, 'course_name' => $enrollment->batch->course->name,
+                        'course_level' => $enrollment->batch->course->level,
+                        'remaining_dues' => ['balance' => Money::decimal($balance), 'installments' => $pending],
+                        'fee_summary' => ['total_fee' => $enrollment->total_fee,
+                            'discount' => $enrollment->discount_amount,
+                            'payable' => Money::decimal(Money::minor($enrollment->total_fee) - Money::minor($enrollment->discount_amount)),
+                            'paid' => Money::decimal(Money::minor($enrollment->net_paid) + $minor),
+                            'outstanding' => Money::decimal($balance)],
                         'institute_name' => institute_name(), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
                         'timezone' => config('app.timezone')]]);
                 $remaining = $minor;

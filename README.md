@@ -1,5 +1,11 @@
 # LGL institute management
 
+Payment receipts show course name with its level, e.g. German (A1), on screen and print. New payments save the level in the receipt snapshot; older receipts use the linked course's current level.
+
+New payment receipts also save the enrollment's remaining balance and unpaid installment dates/amounts after that payment, with Overdue, Due today or Upcoming status at payment time. These details stay unchanged after later payments or reversals. Older receipts without a snapshot direct users to the fee ledger for current dues.
+
+Receipts keep the main details in a compact print layout: student/level/batch, payment amount/date/method, total fee, discount and fee after discount (both only when discount is positive), total paid and outstanding. Only the next unpaid installment is shown; full installment and allocation tables are omitted. New payments save the fee summary; older receipts clearly show a Current fee summary using the latest enrollment figures. Full dues remain in the fee ledger. Receipt heading, number and payment date sit on the right beside the logo; Paid on this receipt appears in the summary, with no header amount block.
+
 Meta WhatsApp callback verification is available at public GET `/webhooks/whatsapp`. Set a private `WHATSAPP_VERIFY_TOKEN` in the deployment `.env`, run `php artisan config:cache`, and enter the same value as Meta's Verify token with callback URL `https://YOUR-DOMAIN/webhooks/whatsapp`. Valid subscribe requests return the exact plain-text challenge; missing/invalid tokens fail closed. Delivery status arrives on POST to the same URL: also set `WHATSAPP_APP_SECRET` (Meta App Secret) and subscribe the `messages` field. For approximate spend set `WHATSAPP_BUSINESS_ACCOUNT_ID`; `whatsapp:sync-costs` runs daily. Run `php artisan migrate` for 2026_12_08_000001 before enabling.
 
 Class attendance shows an explanation when no students are eligible on the class date, without a Save form. Correction reason appears only when saved attendance exists and is required only when changing saved status or notes.

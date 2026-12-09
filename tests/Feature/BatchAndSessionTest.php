@@ -32,7 +32,8 @@ class BatchAndSessionTest extends TestCase
     {
         return ['name' => 'Morning', 'teacher_id' => $this->teacher->id, 'course_id' => $this->course->id,
             'start_date' => today()->toDateString(), 'end_date' => today()->addWeeks(12)->toDateString(), 'max_students' => 10,
-            'status' => 'ongoing', 'meeting_platform' => 'in_person'];
+            'status' => 'ongoing', 'meeting_platform' => 'in_person',
+            'schedule' => [['weekday' => 'mon', 'start' => '09:00', 'end' => '10:00']]];
     }
 
     private function sessionData(Batch $batch): array

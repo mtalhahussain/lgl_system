@@ -138,12 +138,32 @@ class BatchScheduleTest extends TestCase
 
     public function test_generate_from_schedule_requires_a_schedule(): void
     {
-        $this->actingAs($this->admin)->post(route('batches.store'), $this->batchPayload(['schedule' => []]));
+        $this->actingAs($this->admin)->post(route('batches.store'), $this->batchPayload());
         $batch = Batch::firstOrFail();
+        $batch->schedules()->delete();
+        $before = ClassSession::where('batch_id', $batch->id)->count();
 
         $this->actingAs($this->admin)->post(route('class-sessions.generate-from-schedule', $batch), [])
             ->assertSessionHasErrors('schedule');
-        $this->assertSame(0, ClassSession::where('batch_id', $batch->id)->count());
+        $this->assertSame($before, ClassSession::where('batch_id', $batch->id)->count());
+    }
+
+    public function test_create_and_update_require_a_nonblank_weekly_schedule(): void
+    {
+        $this->actingAs($this->admin);
+        foreach ([null, [], [['weekday' => '', 'start' => '', 'end' => '']]] as $schedule) {
+            $this->post(route('batches.store'), $this->batchPayload(['schedule' => $schedule]))->assertSessionHasErrors('schedule');
+        }
+        $this->assertDatabaseCount('batches', 0);
+        $this->post(route('batches.store'), $this->batchPayload())->assertSessionHasNoErrors();
+        $batch = Batch::sole();
+        $before = $batch->schedules()->get()->toArray();
+        $classCount = ClassSession::count();
+        foreach ([null, [], [['weekday' => '', 'start' => '', 'end' => '']]] as $schedule) {
+            $this->put(route('batches.update', $batch), $this->batchPayload(['schedule' => $schedule]))->assertSessionHasErrors('schedule');
+            $this->assertSame($before, $batch->schedules()->get()->toArray());
+            $this->assertSame($classCount, ClassSession::count());
+        }
     }
 
     public function test_generate_from_schedule_blocked_for_other_teacher(): void
@@ -177,6 +197,7 @@ class BatchScheduleTest extends TestCase
         $mine->assertOk();
         $mine->assertSee($batch->name);
         $mine->assertSee('Join class');
+        $mine->assertSee('Online')->assertDontSee('Google Meet')->assertDontSee('>Zoom<', false);
         $mine->assertSee('https://zoom.us/j/123');
 
         $other = User::factory()->create(['role' => 'student', 'is_active' => true]);

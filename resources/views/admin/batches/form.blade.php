@@ -51,27 +51,34 @@
     <div class="form-section">
         <h2 class="form-section-title">Class delivery</h2>
         <div class="row g-3">
-            <div class="col-md-6">
-                <label class="form-label" for="meeting_platform">Delivery</label>
-                <select class="form-select" id="meeting_platform" name="meeting_platform">
-                    @foreach(['in_person' => 'In person', 'zoom' => 'Zoom', 'google_meet' => 'Google Meet'] as $platform => $label)
-                        <option value="{{ $platform }}" @selected(old('meeting_platform', $batch?->meeting_platform ?? 'in_person') === $platform)>{{ $label }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div class="col-md-6">
-                <label class="form-label" for="meeting_link">Meeting link (optional)</label>
-                <input class="form-control" type="url" id="meeting_link" name="meeting_link" placeholder="https://" value="{{ old('meeting_link', $batch?->meeting_link) }}">
+            <div class="col-12">
+                @php
+                    $delivery = old('meeting_platform', $batch?->meeting_platform ?? 'in_person');
+                    $onlinePlatform = in_array($delivery, ['zoom', 'google_meet'], true) ? $delivery : (in_array($batch?->meeting_platform, ['zoom', 'google_meet'], true) ? $batch->meeting_platform : 'zoom');
+                @endphp
+                <fieldset>
+                    <legend class="visually-hidden">Delivery</legend>
+                    <div class="d-flex flex-wrap gap-4">
+                        <div class="form-check">
+                            <input class="form-check-input cursor-pointer" type="radio" name="meeting_platform" id="delivery_in_person" value="in_person" @checked($delivery === 'in_person') required>
+                            <label class="form-check-label cursor-pointer" for="delivery_in_person">In person</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input cursor-pointer" type="radio" name="meeting_platform" id="delivery_online" value="{{ $onlinePlatform }}" @checked(in_array($delivery, ['zoom', 'google_meet'], true)) required>
+                            <label class="form-check-label cursor-pointer" for="delivery_online">Online</label>
+                        </div>
+                    </div>
+                </fieldset>
             </div>
             <div class="col-12">
                 <label class="form-label" for="notes">Notes</label>
-                <textarea class="form-control" id="notes" name="notes" rows="3">{{ old('notes', $batch?->notes) }}</textarea>
+                <textarea class="form-control" id="notes" name="notes" rows="4">{{ old('notes', $batch?->notes) }}</textarea>
             </div>
         </div>
     </div>
     <div class="form-section">
-        <h2 class="form-section-title">Class schedule <span class="text-muted fw-normal">(optional)</span></h2>
-        <div class="form-text mb-2">Set weekly days and times to auto-schedule classes from today or the batch start date, whichever is later, through the end date. Existing classes stay unchanged; only empty dates get new classes. Leave blank for flexible timing.</div>
+        <h2 class="form-section-title required">Class schedule</h2>
+        <div class="form-text mb-2">Choose at least one day and time. Classes are scheduled automatically.</div>
         @php
             $weekdays = \App\Models\BatchSchedule::WEEKDAYS;
             $scheduleRows = old('schedule', ($batch?->schedules ?? collect())->map(fn ($s) => [
@@ -79,6 +86,7 @@
                 'start' => \Illuminate\Support\Carbon::parse($s->getRawOriginal('start_time'))->format('H:i'),
                 'end' => \Illuminate\Support\Carbon::parse($s->getRawOriginal('end_time'))->format('H:i'),
             ])->values()->all());
+            if (! $scheduleRows) $scheduleRows = [['weekday' => 'mon', 'start' => '', 'end' => '']];
         @endphp
         @error('schedule')<div class="text-danger small py-2">{{ $message }}</div>@enderror
         <div id="schedule-rows">
@@ -86,7 +94,7 @@
                 <div class="row g-2 schedule-row align-items-end mb-2">
                     <div class="col-5 col-sm-4">
                         <label class="form-label">Day</label>
-                        <select class="form-select" name="schedule[{{ $i }}][weekday]" data-native>
+                        <select class="form-select" name="schedule[{{ $i }}][weekday]" required data-native>
                             @foreach($weekdays as $value => $label)
                                 <option value="{{ $value }}" @selected(($row['weekday'] ?? '') === $value)>{{ $label }}</option>
                             @endforeach
@@ -94,11 +102,11 @@
                     </div>
                     <div class="col-3 col-sm-3">
                         <label class="form-label">Start</label>
-                        <input class="form-control" type="time" name="schedule[{{ $i }}][start]" value="{{ $row['start'] ?? '' }}">
+                        <input class="form-control" type="time" name="schedule[{{ $i }}][start]" required value="{{ $row['start'] ?? '' }}">
                     </div>
                     <div class="col-3 col-sm-3">
                         <label class="form-label">End</label>
-                        <input class="form-control" type="time" name="schedule[{{ $i }}][end]" value="{{ $row['end'] ?? '' }}">
+                        <input class="form-control" type="time" name="schedule[{{ $i }}][end]" required value="{{ $row['end'] ?? '' }}">
                     </div>
                     <div class="col-1 col-sm-2">
                         <button type="button" class="btn btn-outline-danger schedule-remove" aria-label="Remove class day">&times;</button>
@@ -110,17 +118,17 @@
             <div class="row g-2 schedule-row align-items-end mb-2">
                 <div class="col-5 col-sm-4">
                     <label class="form-label">Day</label>
-                    <select class="form-select" name="schedule[__i__][weekday]" data-native>
+                    <select class="form-select" name="schedule[__i__][weekday]" required data-native>
                         @foreach($weekdays as $value => $label)<option value="{{ $value }}">{{ $label }}</option>@endforeach
                     </select>
                 </div>
                 <div class="col-3 col-sm-3">
                     <label class="form-label">Start</label>
-                    <input class="form-control" type="time" name="schedule[__i__][start]">
+                    <input class="form-control" type="time" name="schedule[__i__][start]" required>
                 </div>
                 <div class="col-3 col-sm-3">
                     <label class="form-label">End</label>
-                    <input class="form-control" type="time" name="schedule[__i__][end]">
+                    <input class="form-control" type="time" name="schedule[__i__][end]" required>
                 </div>
                 <div class="col-1 col-sm-2">
                     <button type="button" class="btn btn-outline-danger schedule-remove" aria-label="Remove class day">&times;</button>

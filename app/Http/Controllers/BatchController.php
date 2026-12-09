@@ -42,13 +42,15 @@ class BatchController extends Controller
         $courses = Course::orderBy('name')->get(['id', 'name', 'level'])
             ->mapWithKeys(fn ($course) => [$course->id => ($course->level ? $course->level.' — ' : '').$course->name]);
         $teachers = User::where('role', 'teacher')->orderBy('name')->pluck('name', 'id');
-        $platforms = ['zoom' => 'Zoom', 'google_meet' => 'Google Meet', 'in_person' => 'In person'];
+        $platforms = ['zoom' => 'Online', 'google_meet' => 'Online', 'in_person' => 'In person'];
         $list = ListQuery::for(Batch::with(['course:id,name,level', 'teacher:id,name'])->withCount('activeEnrollments'), $request)
             ->search(['name', 'course.name'])
             ->filter('course_id', fn ($query, $id) => $query->where('course_id', $id), $courses->keys()->all())
             ->filter('teacher_id', fn ($query, $id) => $query->where('teacher_id', $id), $teachers->keys()->all())
             ->filter('status', fn ($query, $status) => $query->where('status', $status), array_keys($statuses))
-            ->filter('platform', fn ($query, $platform) => $query->where('meeting_platform', $platform), array_keys($platforms))
+            ->filter('platform', fn ($query, $platform) => $platform === 'online'
+                ? $query->whereIn('meeting_platform', ['zoom', 'google_meet'])
+                : $query->where('meeting_platform', $platform), ['online', 'in_person', 'zoom', 'google_meet'])
             ->sorts(['name' => 'name', 'start' => 'start_date', 'capacity' => 'max_students'], '-start');
         if ($list->wantsCsv()) {
             return $list->csv('batches', ['Batch' => fn ($batch) => $batch->name, 'Course' => fn ($batch) => $batch->course?->name,
@@ -64,7 +66,7 @@ class BatchController extends Controller
             ['label' => 'Completed', 'value' => $counts['completed'], 'icon' => 'fa-check'],
             ['label' => 'Seats left', 'value' => $open->sum(fn ($batch) => max(0, $batch->max_students - $batch->active_enrollments_count)), 'icon' => 'fa-chair', 'note' => 'In upcoming and ongoing batches']];
         $filters = [['name' => 'course_id', 'label' => 'Level', 'options' => $courses], ['name' => 'teacher_id', 'label' => 'Teacher', 'options' => $teachers],
-            ['name' => 'status', 'label' => 'Status', 'options' => $statuses], ['name' => 'platform', 'label' => 'Platform', 'options' => $platforms]];
+            ['name' => 'status', 'label' => 'Status', 'options' => $statuses], ['name' => 'platform', 'label' => 'Platform', 'options' => ['in_person' => 'In person', 'online' => 'Online']]];
 
         return view('admin.batches.index', ['batches' => $list->paginate(), 'kpis' => $kpis, 'filters' => $filters, 'platforms' => $platforms]);
     }
@@ -155,8 +157,8 @@ class BatchController extends Controller
             'meeting_platform' => 'required|in:in_person,zoom,google_meet',
             'meeting_link' => 'nullable|url:http,https|max:2000',
             'notes' => 'nullable|string|max:2000',
-            // Recurring weekly class days/times (optional template).
-            'schedule' => 'nullable|array|max:7',
+            // Every batch needs at least one recurring weekly class day/time.
+            'schedule' => 'required|array|min:1|max:7',
             'schedule.*.weekday' => 'nullable|in:mon,tue,wed,thu,fri,sat,sun',
             'schedule.*.start' => 'nullable|date_format:H:i',
             'schedule.*.end' => 'nullable|date_format:H:i',
@@ -165,6 +167,9 @@ class BatchController extends Controller
             ? 'cancelled' : Batch::statusForDates($data['start_date'], $data['end_date'] ?? null);
 
         $schedule = $this->cleanSchedule($request->input('schedule', []));
+        if (! $schedule) {
+            throw ValidationException::withMessages(['schedule' => 'Add at least one class day with a start and end time.']);
+        }
         if ($schedule && empty($data['end_date'])) {
             throw ValidationException::withMessages(['end_date' => 'Set an end date to create regular classes from the weekly schedule.']);
         }

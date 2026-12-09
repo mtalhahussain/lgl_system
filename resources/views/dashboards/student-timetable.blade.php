@@ -10,7 +10,7 @@
             @php
                 $sched = $batch->orderedSchedules();
                 $online = in_array($batch->meeting_platform, ['zoom', 'google_meet'], true);
-                $platform = ['zoom' => 'Zoom', 'google_meet' => 'Google Meet', 'in_person' => 'In person'][$batch->meeting_platform] ?? 'In person';
+                $platform = $batch->isOnline() ? 'Online' : 'In person';
             @endphp
             <li class="list-group-item">
                 <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">

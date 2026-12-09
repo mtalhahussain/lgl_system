@@ -177,7 +177,7 @@ export function initAutoSave(root = document) {
                     return;
                 }
                 controls.forEach(remember);
-                form.dispatchEvent(new CustomEvent('autosaved', { detail: data }));
+                form.dispatchEvent(new CustomEvent('autosaved', { detail: data, bubbles: true }));
                 showToast(data.message || 'Saved.');
             });
         });

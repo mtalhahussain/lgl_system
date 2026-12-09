@@ -4,7 +4,7 @@
 @php
     $isAdmin = auth()->user()->actsAsAdmin();
     $fill = $batch->max_students ? min(100, round($students->count() / $batch->max_students * 100)) : 0;
-    $platform = ['zoom' => 'Zoom', 'google_meet' => 'Google Meet', 'in_person' => 'In person'][$batch->meeting_platform] ?? 'In person';
+    $platform = $batch->isOnline() ? 'Online' : 'In person';
 @endphp
 <x-show.hero icon="fa-layer-group" :eyebrow="'Batch · '.$batch->course->name.' ('.$batch->course->level.')'" :title="$batch->name" :status="$batch->status">
     <x-slot:meta>

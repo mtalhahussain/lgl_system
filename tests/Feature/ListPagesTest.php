@@ -62,6 +62,21 @@ class ListPagesTest extends TestCase
         }
     }
 
+    public function test_batch_platform_displays_online_and_filters_both_saved_providers(): void
+    {
+        $this->batch->update(['meeting_platform' => 'zoom']);
+        $this->otherBatch->update(['meeting_platform' => 'google_meet']);
+        $this->actingAs($this->admin)->get('/batches?platform=online')->assertOk()
+            ->assertSee('Assigned Batch')->assertSee('Unrelated Batch')->assertSee('Online')
+            ->assertDontSee('Google Meet')->assertDontSee('Zoom');
+        $this->get('/batches?platform=in_person')->assertOk()->assertDontSee('Assigned Batch')->assertDontSee('Unrelated Batch');
+        foreach ([$this->batch, $this->otherBatch] as $batch) {
+            $this->get('/batches/'.$batch->id)->assertOk()->assertSee('Online')->assertDontSee('Zoom')->assertDontSee('Google Meet');
+        }
+        $this->batch->update(['meeting_platform' => 'in_person']);
+        $this->get('/batches/'.$this->batch->id)->assertOk()->assertSee('In person');
+    }
+
     public function test_page_size_is_above_filters_and_retains_filters_without_current_page(): void
     {
         $this->actingAs($this->admin);

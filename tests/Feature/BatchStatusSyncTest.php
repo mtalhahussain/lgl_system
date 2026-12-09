@@ -102,7 +102,7 @@ class BatchStatusSyncTest extends TestCase
         $enrollment = \App\Models\Enrollment::create(['student_id' => User::factory()->create(['role' => 'student'])->id,
             'batch_id' => $batch->id, 'enrollment_date' => today(), 'total_fee' => 10000, 'status' => 'active']);
         $data = ['name' => 'Editable', 'course_id' => $this->course->id, 'teacher_id' => $this->teacher->id,
-            'start_date' => today()->subMonth()->toDateString(), 'max_students' => 10, 'status' => 'auto', 'meeting_platform' => 'in_person'];
+            'start_date' => today()->subMonth()->toDateString(), 'max_students' => 10, 'status' => 'auto', 'meeting_platform' => 'in_person', 'schedule' => [['weekday' => 'mon', 'start' => '09:00', 'end' => '10:00']]];
 
         $this->put('/batches/'.$batch->id, $data + ['end_date' => today()->subDay()->toDateString()])->assertRedirect();
         $this->assertSame(['completed', 'completed'], [$batch->fresh()->status, $enrollment->fresh()->status]);
@@ -127,7 +127,7 @@ class BatchStatusSyncTest extends TestCase
         $this->actingAs($this->admin);
         $data = ['name' => 'Morning', 'course_id' => $this->course->id, 'teacher_id' => $this->teacher->id,
             'start_date' => today()->addDays(5)->toDateString(), 'end_date' => today()->addWeeks(12)->toDateString(), 'max_students' => 10,
-            'status' => 'auto', 'meeting_platform' => 'in_person'];
+            'status' => 'auto', 'meeting_platform' => 'in_person', 'schedule' => [['weekday' => 'mon', 'start' => '09:00', 'end' => '10:00']]];
         $this->post('/batches', $data)->assertRedirect('/batches');
         $batch = Batch::sole();
         $this->assertSame('upcoming', $batch->status);

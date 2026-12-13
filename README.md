@@ -1,5 +1,7 @@
 # LGL institute management
 
+Hikvision DS-K1T320EFWX supports ISUP 5.0, but this project has no ISUP gateway/listener yet. Attendance Machine now explains official gateway prerequisites, pending device fields and the student Sync → acknowledgment → on-device biometric enrollment → test-punch workflow. Existing HTTP event delivery requires verified firmware support; the downloaded Windows bridge only syncs user profiles over local ISAPI. Do not enter HTTP webhook/bridge tokens in the machine's ISUP settings. Actual gateway integration awaits the official compatible Device Gateway or ISUP SDK package and matching API documentation; see docs/PROJECT.md.
+
 Payment receipts show course name with its level, e.g. German (A1), on screen and print. New payments save the level in the receipt snapshot; older receipts use the linked course's current level.
 
 New payment receipts also save the enrollment's remaining balance and unpaid installment dates/amounts after that payment, with Overdue, Due today or Upcoming status at payment time. These details stay unchanged after later payments or reversals. Older receipts without a snapshot direct users to the fee ledger for current dues.

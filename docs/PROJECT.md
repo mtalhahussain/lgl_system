@@ -200,7 +200,40 @@ Package level discounts cannot be edited separately. For a full plan, reversing 
 Migration 2026_11_03_000001_create_enrollment_packages_table adds the table and nullable enrollment link; the multi-level change needed no further migration. Older A1 + A2 records (no plan field) display as full-payment receipts.
 ## Hikvision attendance machine (push)
 
-The app runs on the VPS; a Hikvision face + fingerprint terminal on the institute LAN pushes access events with "HTTP Listening" to `POST /biometric/hook/{token}` (routes/biometric.php: no web group, session, cookies or CSRF; throttled; 32–64 character random token per machine, regenerable). Unknown tokens get 404; known machines always get 200 OK so the terminal does not resend in a loop. Inactive machines update last contact but store nothing. No device password is stored and the server never calls the machine; faces and fingerprints are enrolled on the terminal or iVMS-4200.
+### ISUP 5.0 status and required implementation (13 December 2026)
+
+The exact DS-K1T320EFWX model supports ISAPI and ISUP 5.0 ([official datasheet](https://assets.hikvision.com/prd/normal/all/doc/m000059157/DS-K1T320EFWX-Face-Recognition-Terminal_Datasheet_V1.0_20220824.pdf)). The physical terminal has an ISUP menu; HTTP Listening availability on its installed firmware is unverified. This repository implements neither an ISUP listener nor a gateway adapter. Existing HTTP connection copy fields are not ISUP parameters. The Windows bridge below sends profiles over local ISAPI only; it neither receives ISUP registration nor reads attendance logs. No live-device compatibility or deployed gateway has been verified.
+
+The [official Hikvision integration resources](https://tpp.hikvision.com/tpp/IntegrationCenter) provide access to Device Gateway/SDK material; obtaining a package may require an account or materials agreement. [Hikvision Open Capabilities](https://tpp.hikvision.com/tpp/OpenCapabilities) describes Device Gateway support for ISUP 5.0 access-control devices over LAN/WAN. Obtain the official package for the intended server OS and its matching API documentation before writing the adapter. None is present in this checkout. Do not guess gateway REST paths or native SDK structure layouts. The ordinary Device Network SDK is not evidence of an ISUP listener.
+
+Required architecture: terminal on branch Wi-Fi/LAN → outbound-initiated ISUP connection to a public persistent gateway → authenticated HTTPS integration with Laravel; Laravel user commands return through that gateway and the registered terminal session. No terminal-side router port forwarding is required. Owner-managed deployment must configure gateway listeners, public addressing, DNS, firewall and service supervision. Opening the Laravel web port alone does not enable ISUP. Exact gateway package compatibility, command support and offline-recovery behavior must be verified against the device firmware.
+
+Device setup remains pending provisioning:
+
+| Device setting | Value source | Current project status |
+| --- | --- | --- |
+| Server address | Public gateway IP, or firmware-supported hostname | Not provisioned |
+| Registration port | Actual gateway registration listener | Not provisioned |
+| Version | 5.0 on gateway and device | Model verified; runtime pending |
+| Device ID/account | Unique terminal identity registered in gateway | Not provisioned; separate from student Employee No. |
+| Encryption key | Matching private key provisioned on gateway/device | Not provisioned; separate from webhook/bridge tokens |
+| Alarm destination/port/transport | Actual gateway event receiver, if required | Not provisioned |
+
+[HikCentral's documented defaults](https://enpinfo.hikvision.com/hkwsen/unzip/20230830144955_12918_doc/GUID-E3A713A8-BC04-4E31-A287-C6E990E2F070.html) are TCP 7660 registration, TCP 7332 / UDP 7334 alarms. These are platform examples, not this deployment's configured ports. Do not substitute Hik-Connect's server address, the Laravel HTTP port, a webhook URL or student ID into these fields.
+
+Pending implementation, in order:
+
+1. Verify the official gateway/SDK distribution and API contract against the exact firmware; establish registration and event delivery with one test terminal.
+2. Add forward-only per-device gateway identity/protocol configuration and encrypted secrets where needed; preserve HTTP/bridge devices and history. Add Admin-only validated provisioning/status instructions without exposing keys in logs.
+3. Build the version-specific gateway adapter. Reuse MachineUserSync desired-state/version handling for create/update/deactivate operations, acknowledge only successful supported device operations, and prevent PC bridge and gateway from concurrently consuming the same device's commands.
+4. Normalize verified access events into PunchLog/ClassPunchRecorder with authenticated device mapping, durable retry and idempotency. Review the existing time-based duplicate key against the gateway's event identifiers. Implement historical reconciliation/checkpoints only after verifying the supported event-query contract.
+5. Verify student registration → queued sync → device acknowledgment → matching name/Employee No. on terminal → local face/fingerprint enrollment → attendance in Laravel. Check updates, inactive users, wrong key/ID, duplicate delivery, stale acknowledgments, offline/reconnect/backfill and different branch networks over both Wi-Fi and LAN. Never assume biometric templates are synchronized.
+
+Attendance Machine shows the above provisioning state, conditional HTTP instructions and profile-versus-biometric enrollment distinction. UI guidance is implemented; the gateway service and adapter remain pending the official package/documentation. No production connection is claimed.
+
+### Existing HTTP event receiver
+
+For firmware with verified HTTP event-delivery support, the receiver accepts access events at `POST /biometric/hook/{token}` (routes/biometric.php: no web group, session, cookies or CSRF; throttled; 32–64 character random token per machine, regenerable). Its existence does not prove this terminal can send that format. Unknown tokens get 404; known machines always get 200 OK so the terminal does not resend in a loop. Inactive machines update last contact but store nothing. No device password is stored and the server never calls the machine; faces and fingerprints are enrolled on the terminal or iVMS-4200.
 
 `HikvisionDriver` accepts raw JSON or multipart `event_log`/`AccessControllerEvent` parts, ignores face pictures, and keeps only access-granted sub-events (config/biometric.php: 1 card, 38 fingerprint, 75 face). Times become wall-clock in the app timezone using the machine's time zone. Each person's `users.device_employee_no` (Machine Employee No.; letters/digits, unique index) is the Employee No. on the terminal.
 

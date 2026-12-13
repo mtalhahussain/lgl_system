@@ -18,7 +18,7 @@
             <div class="col-md-4"><label class="form-label" for="timezone">Machine time zone</label><input class="form-control" id="timezone" name="timezone" value="{{ old('_device') ? config('app.timezone') : old('timezone', config('app.timezone')) }}" required>
                 <div class="form-text">Usually {{ config('app.timezone') }}.</div></div>
             <div class="col-md-3"><button class="btn btn-primary w-100">Add machine</button><div class="form-text">&nbsp;</div></div>
-            <p class="form-text mb-0">After adding, a setup guide for that machine opens below. Every active student and teacher gets a Machine Employee No. automatically and is queued for the machine.</p>
+            <p class="form-text mb-0">After adding, a setup guide for that machine opens below. Active students, teachers and staff are queued for sync. Adding a machine here does not connect the physical terminal.</p>
         </form>
     </section>
 </div>
@@ -27,9 +27,42 @@
 <section class="panel mb-4" aria-labelledby="how-heading">
     <div class="panel-heading"><h2 id="how-heading"><i class="fas fa-route me-1 text-primary" aria-hidden="true"></i>How a machine connects</h2></div>
     <div class="pad-panel">
+        <div class="alert alert-warning" role="status">
+            <strong>DS-K1T320EFWX with ISUP settings only: gateway required.</strong>
+            This portal currently receives HTTP events and uses a Windows PC bridge for user sync. ISUP 5.0 is supported by this model, but an ISUP gateway is not implemented in this application. Follow the ISUP preparation steps below before entering server details on the machine.
+        </div>
+        <details class="mb-4" open>
+            <summary class="fw-semibold">ISUP 5.0 preparation — connection pending</summary>
+            <ol class="mt-3">
+                <li>Record the exact model and firmware version from the terminal's device information screen.</li>
+                <li>Obtain the official <strong>Hikvision Device Gateway</strong> package for the server operating system and its matching API documentation from the <a href="https://tpp.hikvision.com/tpp/IntegrationCenter" target="_blank" rel="noopener noreferrer">Hikvision Integration Center</a> or Hikvision support. Confirm support for this terminal, user management, access events and historical-event retrieval. A general Device Network SDK is not a substitute for an ISUP gateway.</li>
+                <li>The server administrator must install the compatible gateway as a persistent service, configure its registration and event listeners, and allow their required traffic. This is separate from the portal's web hosting.</li>
+                <li>Connect Laravel to the gateway for student commands and attendance delivery. This adapter is pending; downloading this page's Windows bridge does not provide an ISUP listener.</li>
+                <li>Register one terminal identity and a private encryption key in the gateway. Then enter the matching values in the machine's ISUP screen using the table below.</li>
+                <li>Verify registration, sync one test student, confirm their name and Employee No. on the terminal, enroll their face/fingerprint, and verify a test punch in this portal. Repeat with the terminal on another network and after an internet interruption.</li>
+            </ol>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <caption>ISUP values are pending gateway provisioning; the HTTP copy fields below are not ISUP settings.</caption>
+                    <thead><tr><th scope="col">Machine field</th><th scope="col">Required value</th><th scope="col">Current status</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">Server address</th><td>Public gateway IP, or hostname if supported by the firmware. Do not enter a webhook URL or Hik-Connect address.</td><td>Not provisioned</td></tr>
+                        <tr><th scope="row">Server / registration port</th><td>The gateway's configured registration listener.</td><td>Not provisioned</td></tr>
+                        <tr><th scope="row">ISUP version</th><td>5.0, matched by the gateway.</td><td>Model supports 5.0; firmware test pending</td></tr>
+                        <tr><th scope="row">Device ID / ISUP account</th><td>The terminal identity registered in the gateway; this is not a student's Employee No.</td><td>Not provisioned</td></tr>
+                        <tr><th scope="row">ISUP encryption key</th><td>The same private key on the terminal and gateway. Portal push and bridge tokens are separate credentials.</td><td>Not provisioned</td></tr>
+                        <tr><th scope="row">Alarm server / port, if shown</th><td>The gateway's event receiver address, port and transport. Identify each port by its label.</td><td>Not provisioned</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="small">Wi-Fi and LAN both require internet access to the gateway and correct DNS, gateway and time settings. Branch devices initiate the connection; do not expose the terminal with router port forwarding. The server administrator supplies actual listening ports after setup.</p>
+            <p class="small mb-0">HikCentral documents defaults of TCP 7660 for registration and TCP 7332 / UDP 7334 for alarms. These are examples for that platform, not active ports for this portal. <a href="https://enpinfo.hikvision.com/hkwsen/unzip/20230830144955_12918_doc/GUID-E3A713A8-BC04-4E31-A287-C6E990E2F070.html" target="_blank" rel="noopener noreferrer">Official port reference</a> · <a href="https://assets.hikvision.com/prd/normal/all/doc/m000059157/DS-K1T320EFWX-Face-Recognition-Terminal_Datasheet_V1.0_20220824.pdf" target="_blank" rel="noopener noreferrer">Exact-model datasheet</a></p>
+        </details>
+        <h3 class="h6">Existing HTTP events + Windows PC bridge</h3>
+        <p class="small">Use this route only after confirming that your firmware supports HTTP event delivery. If no HTTP Listening option is available, stop this setup and use the ISUP preparation steps above.</p>
         <div class="conn-grid mb-0">
             <div class="conn-card"><div class="conn-step">Step 1</div><h3>Add the machine here</h3><p class="conn-fix">Give it a name. The system creates its private push URL and bridge key.</p></div>
-            <div class="conn-card"><div class="conn-step">Step 2</div><h3>Machine → server</h3><p class="conn-fix">Type the push address into the machine's HTTP Listening screen, so every punch reaches this system.</p></div>
+            <div class="conn-card"><div class="conn-step">Step 2</div><h3>Machine → server</h3><p class="conn-fix">For supported firmware, configure HTTP event delivery with the push address below.</p></div>
             <div class="conn-card"><div class="conn-step">Step 3</div><h3>Bridge PC → machine</h3><p class="conn-fix">A Windows PC on the same network sends students and teachers to the machine every minute.</p></div>
             <div class="conn-card"><div class="conn-step">Step 4</div><h3>Enroll &amp; test</h3><p class="conn-fix">Enroll faces/fingerprints on the machine, make a test punch and watch it appear in the punch log below.</p></div>
         </div>
@@ -93,11 +126,11 @@
             </div>
 
             <details class="mb-3" @if($h['overall'] !== 'ok') open @endif>
-                <summary class="fw-semibold">Setup guide</summary>
+                <summary class="fw-semibold">Setup guide — HTTP events and PC bridge</summary>
                 <ol class="setup-steps mt-3">
                     <li @class(['is-done' => $done['machine']])>
-                        <h3>Point the machine to this server</h3>
-                        <p>On the machine's web page (or iVMS-4200) open <strong>Configuration → Network → Advanced Settings → HTTP Listening</strong> and enter:</p>
+                        <h3>Configure supported HTTP event delivery</h3>
+                        <p>First check the device's browser configuration and its firmware documentation for <strong>HTTP Listening</strong> or HTTP event delivery. Menu names and availability vary. If absent, these fields cannot be entered in ISUP; use the ISUP preparation steps above.</p>
                         <label class="form-label small mb-1" for="host-{{ $device->id }}">Destination IP / domain</label>
                         <div class="copy-field"><input class="form-control form-control-sm" id="host-{{ $device->id }}" value="{{ $conn['host'] }}" readonly><button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="host-{{ $device->id }}" data-copy-label="Copy">Copy</button></div>
                         <label class="form-label small mb-1" for="port-{{ $device->id }}">Port</label>
@@ -106,10 +139,11 @@
                         <div class="copy-field"><input class="form-control form-control-sm" id="path-{{ $device->id }}" value="{{ $conn['path'] }}" readonly><button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="path-{{ $device->id }}" data-copy-label="Copy">Copy</button></div>
                         <p class="small text-muted mb-1">If the screen asks for one full address instead:</p>
                         <div class="copy-field"><input class="form-control form-control-sm" id="url-{{ $device->id }}" value="{{ $conn['url'] }}" readonly aria-label="Full push URL"><button class="btn btn-outline-secondary btn-sm" type="button" data-copy-target="url-{{ $device->id }}" data-copy-label="Copy">Copy</button></div>
-                        <p class="small">Protocol <strong>{{ $conn['https'] ? 'HTTPS' : 'HTTP' }}</strong>@if($conn['https']) (if the firmware has no HTTPS, ask your host for an HTTP address)@endif, event format <strong>JSON</strong>, then Save. Under <strong>Event / Linkage</strong> make sure Access Control events are uploaded to the listening host. Keep this URL private: anyone with it can send punches.</p>
+                        <p class="small">Protocol <strong>{{ $conn['https'] ? 'HTTPS' : 'HTTP' }}</strong>, event format <strong>JSON</strong>. Use HTTPS for internet delivery; if the firmware cannot support it, use a compatible gateway or secure connector. Where supported, enable access-control event upload in Event / Linkage. Keep this URL private: anyone with it can send punches.</p>
                     </li>
                     <li @class(['is-done' => $done['bridge']])>
                         <h3>Set up the bridge PC</h3>
+                        <p><strong>This bridge syncs user profiles over local ISAPI. It does not receive ISUP connections or retrieve attendance logs.</strong></p>
                         <p>Use an always-on Windows PC on the same network as the machine. Create the folder <code>C:\LGL</code> and download both files into it:</p>
                         <p class="d-flex flex-wrap gap-2">
                             <a class="btn btn-outline-primary btn-sm" href="{{ route('biometric.bridge-script') }}"><i class="fas fa-download me-1" aria-hidden="true"></i>Bridge program (.ps1)</a>
@@ -123,7 +157,7 @@
                     </li>
                     <li @class(['is-done' => $done['users']])>
                         <h3>Enroll faces and fingerprints</h3>
-                        <p>When the bridge runs, students and teachers appear on the machine with their Machine Employee No. Open each person on the machine and enroll their face and fingerprint.</p>
+                        <p>Register the student in the portal and click Sync now. This queues their profile; it does not prove the machine received it. After a successful device response, check that the student appears on the terminal with the same name and Employee No. Then enroll their face and fingerprint on the terminal. Profile sync does not enroll or transfer biometrics.</p>
                     </li>
                     <li @class(['is-done' => $punchTotal > 0])>
                         <h3>Make a test punch</h3>

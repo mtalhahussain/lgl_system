@@ -226,10 +226,10 @@ class BiometricController extends Controller
             ->groupBy('user_id', 'day')->orderByDesc('day')->get();
         $withPunches = $days->pluck('user_id')->unique()->count();
         $totalPeople = $teacherId ? 1 : $people->count();
-        $kpis = [['label' => 'People', 'value' => $totalPeople, 'icon' => 'fa-users'],
-            ['label' => 'With punches', 'value' => $withPunches, 'icon' => 'fa-user-check'],
-            ['label' => 'No punches recorded', 'value' => $totalPeople - $withPunches, 'icon' => 'fa-clock', 'note' => 'Not an absence status'],
-            ['label' => 'Machine punches', 'value' => $days->sum('punches'), 'icon' => 'fa-fingerprint']];
+        $kpis = [['label' => 'Total people', 'value' => $totalPeople, 'icon' => 'fa-users'],
+            ['label' => 'Came in', 'value' => $withPunches, 'icon' => 'fa-user-check', 'note' => 'Used the attendance machine'],
+            ['label' => 'Not checked in', 'value' => $totalPeople - $withPunches, 'icon' => 'fa-clock', 'note' => 'May be on leave; not marked absent'],
+            ['label' => 'Total check-ins', 'value' => $days->sum('punches'), 'icon' => 'fa-fingerprint', 'note' => 'Times the machine was used']];
         $punchDetails = (clone $punchQuery)->with('device:id,name')->orderBy('punched_at')->get()
             ->groupBy(fn ($punch) => $punch->user_id.'|'.$punch->punched_at->toDateString());
 

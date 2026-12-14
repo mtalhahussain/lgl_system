@@ -138,7 +138,7 @@ class StaffTest extends TestCase
         $this->addStaff();
         $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'Tab Teacher', 'is_active' => true]);
         $this->get('/attendance?tab=teachers')->assertOk()->assertSee('Tab Teacher')->assertDontSee('Guard Gul')
-            ->assertSee('No punches recorded')->assertViewHas('kpis', fn ($items) => $items[2]['value'] === 1)
+            ->assertSee('Not checked in')->assertViewHas('kpis', fn ($items) => $items[2]['value'] === 1)
             ->assertViewHas('from', today()->toDateString())->assertViewHas('to', today()->toDateString());
         $this->get('/attendance?tab=staff')->assertOk()->assertSee('Guard Gul')->assertDontSee('Tab Teacher');
         foreach (['2026-11-02 09:00:00', '2026-11-02 17:00:00', '2026-11-03 10:00:00'] as $time) {

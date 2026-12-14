@@ -200,36 +200,15 @@ Package level discounts cannot be edited separately. For a full plan, reversing 
 Migration 2026_11_03_000001_create_enrollment_packages_table adds the table and nullable enrollment link; the multi-level change needed no further migration. Older A1 + A2 records (no plan field) display as full-payment receipts.
 ## Hikvision attendance machine (push)
 
-### ISUP 5.0 status and required implementation (13 December 2026)
+### ISUP 5.0 via HikvisionIsupServer (14 December 2026)
 
-The exact DS-K1T320EFWX model supports ISAPI and ISUP 5.0 ([official datasheet](https://assets.hikvision.com/prd/normal/all/doc/m000059157/DS-K1T320EFWX-Face-Recognition-Terminal_Datasheet_V1.0_20220824.pdf)). The physical terminal has an ISUP menu; HTTP Listening availability on its installed firmware is unverified. This repository implements neither an ISUP listener nor a gateway adapter. Existing HTTP connection copy fields are not ISUP parameters. The Windows bridge below sends profiles over local ISAPI only; it neither receives ISUP registration nor reads attendance logs. No live-device compatibility or deployed gateway has been verified.
+The DS-K1T320EFWX has an ISUP 5.0 menu. The owner deployed the open-source .NET [HikvisionIsupServer](https://github.com/mmisobuj/HikvisionIsupServer) on the server. Flow: terminal → outbound ISUP (TCP 7660 registration, TCP 7663 events) → HikvisionIsupServer → `POST` JSON to `Attendance:Hrms:WebhookUrl` → Laravel `/biometric/hook/{token}` → `ClassPunchRecorder`. No router port forwarding at the branch.
 
-The [official Hikvision integration resources](https://tpp.hikvision.com/tpp/IntegrationCenter) provide access to Device Gateway/SDK material; obtaining a package may require an account or materials agreement. [Hikvision Open Capabilities](https://tpp.hikvision.com/tpp/OpenCapabilities) describes Device Gateway support for ISUP 5.0 access-control devices over LAN/WAN. Obtain the official package for the intended server OS and its matching API documentation before writing the adapter. None is present in this checkout. Do not guess gateway REST paths or native SDK structure layouts. The ordinary Device Network SDK is not evidence of an ISUP listener.
+`HikvisionDriver` accepts that server's PascalCase `AttendanceEvent` (`EmployeeId`, `EventTime` with offset, `MajorEventType`, `SubEventType`, `AttendanceStatus`/`Direction`) using the same rule as direct pushes: only major 5 with a configured pass sub-event. The hook always returns 200, so the forwarder does not retry; retries/duplicates of the same punch hit the existing unique machine + employee + time key.
 
-Required architecture: terminal on branch Wi-Fi/LAN → outbound-initiated ISUP connection to a public persistent gateway → authenticated HTTPS integration with Laravel; Laravel user commands return through that gateway and the registered terminal session. No terminal-side router port forwarding is required. Owner-managed deployment must configure gateway listeners, public addressing, DNS, firewall and service supervision. Opening the Laravel web port alone does not enable ISUP. Exact gateway package compatibility, command support and offline-recovery behavior must be verified against the device firmware.
+Server settings (appsettings.json or env `__` form): `HikvisionIsup:IsupKey` (private, same as terminal encryption key), `HikvisionIsup:ExpectedDeviceId` (terminal Device ID, e.g. 1), `HikvisionIsup:Alarm:AdvertisedIp` (public IP; empty means online but no events), `Attendance:Hrms:WebhookUrl` (machine's Full push URL). Open TCP 7660 and 7663; keep its API port 5080 private because it has no authentication. Terminal ISUP screen: enable, ISUP 5.0, server = public IP, port 7660, Device ID, encryption key. One server has one webhook URL, so it maps to one machine record.
 
-Device setup remains pending provisioning:
-
-| Device setting | Value source | Current project status |
-| --- | --- | --- |
-| Server address | Public gateway IP, or firmware-supported hostname | Not provisioned |
-| Registration port | Actual gateway registration listener | Not provisioned |
-| Version | 5.0 on gateway and device | Model verified; runtime pending |
-| Device ID/account | Unique terminal identity registered in gateway | Not provisioned; separate from student Employee No. |
-| Encryption key | Matching private key provisioned on gateway/device | Not provisioned; separate from webhook/bridge tokens |
-| Alarm destination/port/transport | Actual gateway event receiver, if required | Not provisioned |
-
-[HikCentral's documented defaults](https://enpinfo.hikvision.com/hkwsen/unzip/20230830144955_12918_doc/GUID-E3A713A8-BC04-4E31-A287-C6E990E2F070.html) are TCP 7660 registration, TCP 7332 / UDP 7334 alarms. These are platform examples, not this deployment's configured ports. Do not substitute Hik-Connect's server address, the Laravel HTTP port, a webhook URL or student ID into these fields.
-
-Pending implementation, in order:
-
-1. Verify the official gateway/SDK distribution and API contract against the exact firmware; establish registration and event delivery with one test terminal.
-2. Add forward-only per-device gateway identity/protocol configuration and encrypted secrets where needed; preserve HTTP/bridge devices and history. Add Admin-only validated provisioning/status instructions without exposing keys in logs.
-3. Build the version-specific gateway adapter. Reuse MachineUserSync desired-state/version handling for create/update/deactivate operations, acknowledge only successful supported device operations, and prevent PC bridge and gateway from concurrently consuming the same device's commands.
-4. Normalize verified access events into PunchLog/ClassPunchRecorder with authenticated device mapping, durable retry and idempotency. Review the existing time-based duplicate key against the gateway's event identifiers. Implement historical reconciliation/checkpoints only after verifying the supported event-query contract.
-5. Verify student registration → queued sync → device acknowledgment → matching name/Employee No. on terminal → local face/fingerprint enrollment → attendance in Laravel. Check updates, inactive users, wrong key/ID, duplicate delivery, stale acknowledgments, offline/reconnect/backfill and different branch networks over both Wi-Fi and LAN. Never assume biometric templates are synchronized.
-
-Attendance Machine shows the above provisioning state, conditional HTTP instructions and profile-versus-biometric enrollment distinction. UI guidance is implemented; the gateway service and adapter remain pending the official package/documentation. No production connection is claimed.
+Limits: the .NET server has no user add/update/delete endpoint. People are entered on the terminal with the portal's Employee No., or via the LAN bridge PC below; faces/fingerprints are always enrolled on the terminal. Backfill of missed punches (`POST /api/attendance/backfill` on that server) is not wired into Laravel. Real-device end-to-end test is owner-run.
 
 ### Existing HTTP event receiver
 

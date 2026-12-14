@@ -178,18 +178,19 @@ class BiometricSyncTest extends TestCase
         $this->post('/biometric/devices/'.$device->id.'/resync')->assertForbidden();
     }
 
-    public function test_machine_guide_explains_isup_prerequisites_without_claiming_a_live_gateway(): void
+    public function test_machine_guide_explains_isup_server_setup(): void
     {
         $this->device();
 
         $this->get('/biometric')->assertOk()
-            ->assertSee('DS-K1T320EFWX with ISUP settings only: gateway required.')
-            ->assertSee('ISUP 5.0 preparation')
-            ->assertSee('Hikvision Device Gateway')
-            ->assertSee('Not provisioned')
+            ->assertSee('ISUP 5.0 through your HikvisionIsupServer')
+            ->assertSee('Attendance:Hrms:WebhookUrl')
+            ->assertSee('HikvisionIsup:IsupKey')
+            ->assertSee('HikvisionIsup:Alarm:AdvertisedIp')
             ->assertSee('ISUP encryption key')
-            ->assertSee('these fields cannot be entered in ISUP')
-            ->assertSee('It does not receive ISUP connections or retrieve attendance logs.')
+            ->assertSee('7660')
+            ->assertSee('7663')
+            ->assertSee('the ISUP server cannot add users')
             ->assertSee('Profile sync does not enroll or transfer biometrics.')
             ->assertDontSee('Configuration → Network → Advanced Settings → HTTP Listening')
             ->assertDontSee('ask your host for an HTTP address');

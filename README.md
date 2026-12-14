@@ -1,6 +1,6 @@
 # LGL institute management
 
-Hikvision DS-K1T320EFWX supports ISUP 5.0, but this project has no ISUP gateway/listener yet. Attendance Machine now explains official gateway prerequisites, pending device fields and the student Sync → acknowledgment → on-device biometric enrollment → test-punch workflow. Existing HTTP event delivery requires verified firmware support; the downloaded Windows bridge only syncs user profiles over local ISAPI. Do not enter HTTP webhook/bridge tokens in the machine's ISUP settings. Actual gateway integration awaits the official compatible Device Gateway or ISUP SDK package and matching API documentation; see docs/PROJECT.md.
+Hikvision DS-K1T320EFWX on ISUP 5.0 works through the owner-deployed .NET HikvisionIsupServer (github.com/mmisobuj/HikvisionIsupServer): set its `Attendance:Hrms:WebhookUrl` to the machine's Full push URL from Attendance Machine, and the existing hook records the punch. That server has no user-management API, so people are added on the terminal (or by the LAN bridge PC) with the portal's Employee No.; faces/fingerprints are enrolled on the terminal. See docs/PROJECT.md.
 
 Payment receipts show course name with its level, e.g. German (A1), on screen and print. New payments save the level in the receipt snapshot; older receipts use the linked course's current level.
 

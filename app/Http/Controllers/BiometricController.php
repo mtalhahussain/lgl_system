@@ -76,7 +76,7 @@ class BiometricController extends Controller
             ? ['tone' => 'ok', 'label' => 'Last punch '.$device->last_seen_at->diffForHumans(),
                 'fix' => 'Updates only when someone punches, so quiet periods are normal.']
             : ['tone' => 'bad', 'label' => 'Never reached the server',
-                'fix' => 'Verify HTTP event support before using the push URL. For an ISUP-only menu, follow the gateway preparation guide; an ISUP listener is not implemented.'];
+                'fix' => 'ISUP: put the Full push URL in the ISUP server\'s WebhookUrl and check the machine shows Online. HTTP Listening: enter the push address on the machine. Then punch once.'];
 
         // 2) Bridge PC -> server. The bridge polls every minute, so this is a reliable heartbeat.
         if (! $device->bridge_seen_at) {

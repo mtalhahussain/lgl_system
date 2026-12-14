@@ -99,6 +99,24 @@ class BiometricAttendanceTest extends TestCase
         $this->assertSame('2026-11-03 09:20:00', BiometricPunch::sole()->punched_at->format('Y-m-d H:i:s'));
     }
 
+    public function test_isup_server_webhook_marks_present_and_ignores_denied_and_repeats(): void
+    {
+        // Shape posted by HikvisionIsupServer's HrmsForwarder (PascalCase AttendanceEvent).
+        $isup = fn (string $employee, string $time, int $sub = 75, string $outcome = 'Granted') => [
+            'Id' => md5($employee.$time.$sub), 'DeviceId' => '1', 'EmployeeId' => $employee, 'PersonName' => 'Sara',
+            'EventTime' => $time, 'MajorEventType' => 5, 'SubEventType' => $sub, 'EventName' => 'faceVerifyPass',
+            'Outcome' => $outcome, 'AttendanceStatus' => 'checkIn', 'Direction' => 'In', 'Photos' => [], 'Source' => 'IsupAcsAlarm'];
+
+        $this->push($isup('42', '2026-11-03T08:45:00+05:00', 76, 'Denied'))->assertOk();  // failed face
+        $this->assertDatabaseCount('biometric_punches', 0);
+
+        $this->push($isup('42', '2026-11-03T08:50:00+05:00'))->assertOk();
+        $this->push($isup('42', '2026-11-03T08:50:00+05:00'))->assertOk();  // forwarder retry
+        $punch = BiometricPunch::sole();
+        $this->assertSame(['present', '2026-11-03 08:50:00'], [$punch->result, $punch->punched_at->format('Y-m-d H:i:s')]);
+        $this->assertSame('present', Attendance::sole()->status);
+    }
+
     public function test_punches_outside_class_unknown_denied_teacher_and_clock_errors_never_mark_attendance(): void
     {
         $this->push($this->event('42', '2026-11-03T08:20:00'))->assertOk();      // before the 30-minute window

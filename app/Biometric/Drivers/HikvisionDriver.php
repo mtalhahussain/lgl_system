@@ -10,7 +10,8 @@ use Illuminate\Http\UploadedFile;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Hikvision access-control terminals (DS-K1T… face + fingerprint) using "HTTP Listening" event push.
+ * Hikvision access-control terminals (DS-K1T… face + fingerprint). Two senders post to the same hook URL:
+ * the terminal's own "HTTP Listening" push, or the HikvisionIsupServer webhook for terminals on ISUP 5.0.
  * Body is JSON, either raw or in a multipart part named event_log / AccessControllerEvent
  * (face snapshots come as extra file parts and are ignored, never stored).
  */
@@ -41,26 +42,22 @@ class HikvisionDriver
     /** @return PunchLog[] */
     public function parse(Request $request, BiometricDevice $device): array
     {
-        $event = $this->extractEvent($request);
-        $ace = is_array($event['AccessControllerEvent'] ?? null) ? $event['AccessControllerEvent'] : [];
-        if ((int) ($ace['majorEventType'] ?? 0) !== self::MAJOR_EVENT_ACCESS) {
+        $event = $this->normalize($this->extractEvent($request) ?? []);
+        if ($event['major'] !== self::MAJOR_EVENT_ACCESS) {
             return [];
         }
         // majorEventType 5 covers granted AND denied access (failed face/fingerprint, no permission, …).
-        if (! in_array((int) ($ace['subEventType'] ?? 0), config('biometric.hikvision.pass_sub_events', []), true)) {
+        if (! in_array($event['sub'], config('biometric.hikvision.pass_sub_events', []), true)) {
             return [];
         }
-        $employee = $ace['employeeNoString'] ?? null;
-        if (! is_scalar($employee) || trim((string) $employee) === '') {
-            $employee = $ace['employeeNo'] ?? null;
-        }
-        $time = $event['dateTime'] ?? null;
+        $employee = $event['employee'];
+        $time = $event['time'];
         if (! is_scalar($employee) || trim((string) $employee) === '' || strlen(trim((string) $employee)) > 64 || ! is_string($time) || $time === '') {
             return [];
         }
-        $type = match ($ace['attendanceStatus'] ?? null) {
-            'checkIn', 'breakIn', 'overtimeIn' => PunchLog::IN,
-            'checkOut', 'breakOut', 'overtimeOut' => PunchLog::OUT,
+        $type = match ($event['status']) {
+            'checkIn', 'breakIn', 'overtimeIn', 'In' => PunchLog::IN,
+            'checkOut', 'breakOut', 'overtimeOut', 'Out' => PunchLog::OUT,
             default => null,
         };
         try {
@@ -70,6 +67,32 @@ class HikvisionDriver
         }
 
         return [new PunchLog(trim((string) $employee), $wallClock, $type)];
+    }
+
+    /**
+     * One shape for both senders:
+     *  - the terminal itself (HTTP Listening): {dateTime, AccessControllerEvent:{majorEventType, subEventType, employeeNoString, attendanceStatus}}
+     *  - the HikvisionIsupServer webhook (ISUP 5.0): {EmployeeId, EventTime, MajorEventType, SubEventType, AttendanceStatus, Direction}
+     *
+     * @return array{major:int,sub:int,employee:mixed,time:mixed,status:mixed}
+     */
+    private function normalize(array $event): array
+    {
+        if (array_key_exists('EmployeeId', $event) || array_key_exists('MajorEventType', $event)) {
+            $status = $event['AttendanceStatus'] ?? null;
+
+            return ['major' => (int) ($event['MajorEventType'] ?? 0), 'sub' => (int) ($event['SubEventType'] ?? 0),
+                'employee' => $event['EmployeeId'] ?? null, 'time' => $event['EventTime'] ?? null,
+                'status' => is_string($status) && $status !== '' ? $status : ($event['Direction'] ?? null)];
+        }
+        $ace = is_array($event['AccessControllerEvent'] ?? null) ? $event['AccessControllerEvent'] : [];
+        $employee = $ace['employeeNoString'] ?? null;
+        if (! is_scalar($employee) || trim((string) $employee) === '') {
+            $employee = $ace['employeeNo'] ?? null;
+        }
+
+        return ['major' => (int) ($ace['majorEventType'] ?? 0), 'sub' => (int) ($ace['subEventType'] ?? 0),
+            'employee' => $employee, 'time' => $event['dateTime'] ?? null, 'status' => $ace['attendanceStatus'] ?? null];
     }
 
     private function extractEvent(Request $request): ?array

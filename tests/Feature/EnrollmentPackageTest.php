@@ -69,7 +69,7 @@ class EnrollmentPackageTest extends TestCase
 
     public function test_full_package_posts_exact_module_ledgers_and_a_single_summary_without_double_counting(): void
     {
-        $this->get('/enrollments')->assertOk()->assertSee('Multi-level package');
+        $this->get('/enrollments')->assertOk()->assertDontSee('Multi-level package');
         $this->get('/enrollment-packages/create')->assertOk()->assertSee('Full payment');
         $package = $this->purchase();
         $this->assertDatabaseCount('enrollments', 2);

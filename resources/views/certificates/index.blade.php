@@ -36,11 +36,22 @@
                    value="{{ old('student_name', $preselect['name'] ?? '') }}" required maxlength="255">
             @error('student_name')<div class="text-danger small">{{ $message }}</div>@enderror
         </div>
-        <div class="mb-3">
-            <label class="form-label" for="father_name">Father&rsquo;s name (S/O)</label>
-            <input class="form-control" id="father_name" name="father_name"
-                   value="{{ old('father_name') }}" maxlength="255">
-            @error('father_name')<div class="text-danger small">{{ $message }}</div>@enderror
+        <div class="row">
+            <div class="col-sm-4 mb-3">
+                <label class="form-label required" for="relation">Relation</label>
+                <select class="form-select" id="relation" name="relation" required>
+                    @foreach(\App\Models\StudentCertificate::RELATIONS as $code => $label)
+                        <option value="{{ $code }}" @selected(old('relation', 'S/O') === $code)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                @error('relation')<div class="text-danger small">{{ $message }}</div>@enderror
+            </div>
+            <div class="col-sm-8 mb-3">
+                <label class="form-label" for="father_name">Father&rsquo;s / husband&rsquo;s name</label>
+                <input class="form-control" id="father_name" name="father_name"
+                       value="{{ old('father_name') }}" maxlength="255">
+                @error('father_name')<div class="text-danger small">{{ $message }}</div>@enderror
+            </div>
         </div>
         <div class="row">
             <div class="col-sm-6 mb-3">
@@ -74,7 +85,7 @@
             <h3>Level completion</h3>
             <p class="text-muted small mb-0">This certificate is for</p>
             <p class="certificate-preview-name" id="preview-name">{{ old('student_name', $preselect['name'] ?? '') ?: 'Student name' }}</p>
-            <p class="small text-muted" id="preview-father">{{ old('father_name') ? 'S/O '.old('father_name') : '' }}</p>
+            <p class="small text-muted" id="preview-father">{{ old('father_name') ? old('relation', 'S/O').' '.old('father_name') : '' }}</p>
             <div class="certificate-preview-level">Level <span id="preview-level">{{ old('level', $preselect['level'] ?? 'A1') }}</span></div>
             <p class="small text-muted mt-3 mb-0">Completion date: <span id="preview-date">{{ old('completion_date', now()->toDateString()) }}</span></p>
             <p class="small mt-3 mb-0" id="preview-paragraph">{{ $paragraphs[old('level', $preselect['level'] ?? 'A1')] ?? '' }}</p>
@@ -91,7 +102,7 @@
         @forelse($certificates as $certificate)
             <tr>
                 <td class="cell-main">{{ $certificate->certificate_number }}</td>
-                <td>{{ $certificate->student_name }}@if($certificate->father_name)<span class="cell-sub">S/O {{ $certificate->father_name }}</span>@endif</td>
+                <td>{{ $certificate->student_name }}@if($certificate->father_name)<span class="cell-sub">{{ $certificate->relation ?: 'S/O' }} {{ $certificate->father_name }}</span>@endif</td>
                 <td>{{ $certificate->level }}</td>
                 <td>{{ $certificate->completion_date->format('d M Y') }}</td>
                 <td>{{ $certificate->issued_at?->format('d M Y') }}</td>

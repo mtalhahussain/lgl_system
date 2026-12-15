@@ -6,10 +6,13 @@ use App\Models\AuditLog;
 use App\Models\StudentCertificate;
 use App\Models\StudentExamResult;
 use App\Models\User;
+use App\Services\NotificationService;
+use App\Support\CertificateParagraphs;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -53,7 +56,7 @@ class CertificateController extends Controller
         $certificates = StudentCertificate::with('student:id,name')
             ->orderByDesc('issued_at')->limit(50)->get();
 
-        $paragraphs = \App\Support\CertificateParagraphs::all();
+        $paragraphs = CertificateParagraphs::all();
 
         return view('certificates.index', compact('students', 'studentMeta', 'preselect', 'preselectId', 'preselectResultId', 'certificates', 'paragraphs'));
     }
@@ -65,6 +68,7 @@ class CertificateController extends Controller
             'student_exam_result_id' => ['nullable', Rule::exists('student_exam_results', 'id')
                 ->where('overall_passed', true)],
             'student_name' => 'required|string|max:255',
+            'relation' => ['nullable', Rule::in(array_keys(StudentCertificate::RELATIONS))],
             'father_name' => 'nullable|string|max:255',
             'level' => 'required|in:A1,A2,B1,B2,C1,C2',
             'completion_date' => 'required|date',
@@ -109,9 +113,10 @@ class CertificateController extends Controller
                         'student_id' => $data['student_id'] ?? null,
                         'student_exam_result_id' => $data['student_exam_result_id'] ?? null,
                         'student_name' => $data['student_name'],
+                        'relation' => $data['relation'] ?? 'S/O',
                         'father_name' => $data['father_name'] ?? null,
                         'level' => $data['level'],
-                        'paragraph_text' => \App\Support\CertificateParagraphs::forLevel($data['level']),
+                        'paragraph_text' => CertificateParagraphs::forLevel($data['level']),
                         'completion_date' => $data['completion_date'],
                         'certificate_number' => StudentCertificate::nextNumber($data['level']),
                         'issued_by' => $request->user()->id,
@@ -132,7 +137,7 @@ class CertificateController extends Controller
         }
 
         if ($cert->student_id) {
-            $notifier = app(\App\Services\NotificationService::class);
+            $notifier = app(NotificationService::class);
             $notifier->toUser($cert->student_id, [
                 'type' => 'certificate', 'icon' => 'fa-certificate', 'level' => 'success',
                 'title' => 'Certificate issued',
@@ -164,7 +169,7 @@ class CertificateController extends Controller
         $user = auth()->user();
         abort_if($user->isStudent() && (int) $certificate->student_id !== (int) $user->id, 403);
 
-        \Illuminate\Support\Facades\File::ensureDirectoryExists(storage_path('fonts'));
+        File::ensureDirectoryExists(storage_path('fonts'));
         $pdf = Pdf::loadView('certificates.pdf', ['cert' => $certificate])->setPaper('a4', 'landscape');
         $name = 'certificate-'.$certificate->certificate_number.'.pdf';
 

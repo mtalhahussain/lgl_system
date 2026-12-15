@@ -11,6 +11,7 @@ use App\Models\StudentCertificate;
 use App\Models\StudentExamResult;
 use App\Models\User;
 use App\Services\ExamGradingService;
+use App\Support\CertificateParagraphs;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -181,6 +182,30 @@ class CertificateTest extends TestCase
             ->assertSee('Syed Mehboob')
             ->assertSee('Niveau A1')
             ->assertSee('27. Oktober 2026');
+    }
+
+    public function test_relation_defaults_to_s_o_and_d_o_or_w_o_is_printed_when_chosen(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $base = ['student_name' => 'Ayesha Khan', 'father_name' => 'Imran Khan', 'completion_date' => '2026-10-27'];
+
+        $this->actingAs($admin)->get('/certificates')->assertOk()
+            ->assertSee('S/O (Son of)')->assertSee('D/O (Daughter of)')->assertSee('W/O (Wife of)');
+
+        $this->post('/certificates', $base + ['level' => 'A1']);
+        $this->assertSame('S/O', StudentCertificate::where('level', 'A1')->sole()->fresh()->relation);
+
+        $this->post('/certificates', $base + ['level' => 'A2', 'relation' => 'D/O']);
+        $daughter = StudentCertificate::where('level', 'A2')->sole();
+        $this->assertSame('D/O', $daughter->relation);
+        $this->get('/certificates/'.$daughter->id.'/print')->assertOk()->assertSee('Ayesha Khan D/O Imran Khan');
+
+        $this->post('/certificates', $base + ['level' => 'B1', 'relation' => 'W/O']);
+        $this->get('/certificates/'.StudentCertificate::where('level', 'B1')->sole()->id.'/print')
+            ->assertSee('Ayesha Khan W/O Imran Khan');
+
+        $this->post('/certificates', $base + ['level' => 'B2', 'relation' => 'X/O'])->assertSessionHasErrors('relation');
+        $this->assertSame(0, StudentCertificate::where('level', 'B2')->count());
     }
 
     private function passingResult(User $admin, User $student, string $level = 'A1'): StudentExamResult
@@ -405,6 +430,6 @@ class CertificateTest extends TestCase
             'completion_date' => '2026-12-20'])->assertRedirect();
 
         $this->assertSame('B1', StudentCertificate::sole()->level);
-        $this->assertSame(\App\Support\CertificateParagraphs::forLevel('B1'), StudentCertificate::sole()->paragraph_text);
+        $this->assertSame(CertificateParagraphs::forLevel('B1'), StudentCertificate::sole()->paragraph_text);
     }
 }

@@ -3,7 +3,7 @@
     if (! $templateSrc) {
         \Illuminate\Support\Facades\Log::warning('Certificate template image missing; rendering on a plain background.', ['path' => public_path('template.png')]);
     }
-    $soLine = trim($cert->student_name.($cert->father_name ? ' S/O '.$cert->father_name : ''));
+    $soLine = $cert->nameLine();
     $dateDe = $cert->completion_date->copy()->locale('de')->translatedFormat('j. F Y');
 @endphp
 <!doctype html>

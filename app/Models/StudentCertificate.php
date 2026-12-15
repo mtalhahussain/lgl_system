@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Support\CertificateParagraphs;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 class StudentCertificate extends Model
 {
     protected $fillable = [
-        'student_id', 'student_name', 'father_name', 'level',
+        'student_id', 'student_name', 'relation', 'father_name', 'level',
         'completion_date', 'certificate_number', 'issued_by', 'issued_at',
         'paragraph_text', 'student_exam_result_id', 'revoked_at', 'revoked_by', 'revoke_reason',
     ];
@@ -19,9 +20,17 @@ class StudentCertificate extends Model
             'revoked_at' => 'datetime'];
     }
 
+    public const RELATIONS = ['S/O' => 'S/O (Son of)', 'D/O' => 'D/O (Daughter of)', 'W/O' => 'W/O (Wife of)'];
+
+    /** "Name S/O Father", or just the name when no father/husband name was entered. */
+    public function nameLine(): string
+    {
+        return trim($this->student_name.($this->father_name ? ' '.($this->relation ?: 'S/O').' '.$this->father_name : ''));
+    }
+
     public function paragraphText(): string
     {
-        return $this->paragraph_text ?? \App\Support\CertificateParagraphs::legacy($this->level);
+        return $this->paragraph_text ?? CertificateParagraphs::legacy($this->level);
     }
 
     public function student()

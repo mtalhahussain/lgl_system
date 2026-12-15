@@ -7,16 +7,17 @@ export function init(config) {
         var name = document.getElementById('student_name');
         var level = document.getElementById('level');
         var father = document.getElementById('father_name');
+        var relation = document.getElementById('relation');
         var date = document.getElementById('completion_date');
         if (!name || !level || !father || !date) return;
         function updatePreview() {
             document.getElementById('preview-name').textContent = name.value.trim() || 'Student name';
-            document.getElementById('preview-father').textContent = father.value.trim() ? 'S/O ' + father.value.trim() : '';
+            document.getElementById('preview-father').textContent = father.value.trim() ? (relation ? relation.value : 'S/O') + ' ' + father.value.trim() : '';
             document.getElementById('preview-level').textContent = level.value;
             document.getElementById('preview-date').textContent = date.value || 'Not selected';
             if (paragraph) paragraph.textContent = paragraphs[level.value] || '';
         }
-        [name, father, level, date].forEach(function (input) { input.addEventListener('input', updatePreview); input.addEventListener('change', updatePreview); });
+        [name, father, relation, level, date].filter(Boolean).forEach(function (input) { input.addEventListener('input', updatePreview); input.addEventListener('change', updatePreview); });
         updatePreview();
         if (!sel) return;
         sel.addEventListener('change', function () {

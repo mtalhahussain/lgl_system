@@ -163,6 +163,8 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class
         ->name('materials.download')->middleware('role:admin,teacher,student');
 
     // Batch Management Routes
+    Route::delete('/batches/{batch}/unused', [BatchController::class, 'deleteUnused'])
+        ->name('batches.delete-unused')->middleware('role:admin');
     Route::resource('batches', BatchController::class)
         ->middleware('role:admin')->except(['index', 'show']);
     Route::get('/batches', [BatchController::class, 'index'])
@@ -197,6 +199,8 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class
         ->name('enrollment-packages.show')->middleware('role:admin,student');
     Route::resource('enrollments', EnrollmentController::class)
         ->middleware('role:admin')->only(['index', 'create', 'store', 'show']);
+    Route::patch('/students/{student}/admissions/{enrollment}', [EnrollmentController::class, 'updateAdmission'])
+        ->whereNumber('student')->whereNumber('enrollment')->name('enrollments.update-admission')->middleware('role:admin');
     Route::post('/enrollments/{enrollment}/transfer', [EnrollmentController::class, 'transfer'])
         ->name('enrollments.transfer')->middleware('role:admin');
     Route::patch('/enrollments/{enrollment}/correct-batch', [EnrollmentController::class, 'correctBatch'])

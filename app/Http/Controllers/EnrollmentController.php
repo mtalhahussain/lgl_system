@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Enrollment;
+use App\Services\AdmissionEditService;
 use App\Services\EnrollmentService;
 use App\Services\FeeCalculatorService;
 use App\Services\PayrollService;
@@ -44,7 +45,7 @@ class EnrollmentController extends Controller
                 'Course' => fn ($row) => $row->batch?->course?->name, 'Batch' => fn ($row) => $row->batch?->name,
                 'Admitted' => fn ($row) => $row->enrollment_date?->toDateString(), 'Status' => fn ($row) => $statuses[$row->status] ?? $row->status,
                 'Discount %' => fn ($row) => $row->discount_percentage, 'Discount' => fn ($row) => $row->discount_amount,
-                'Net fee' => fn ($row) => Money::decimal(max(0, Money::minor($row->total_fee) - Money::minor($row->discount_amount))),
+                'Net fee' => fn ($row) => Money::decimal(max(0, $row->payableMinor())),
                 'Outstanding' => fn ($row) => $row->remaining_fee]);
         }
         $counts = $list->counts(['active' => "enrollments.status = 'active'", 'completed' => "enrollments.status = 'completed'",
@@ -116,6 +117,25 @@ class EnrollmentController extends Controller
         }
     }
 
+    public function updateAdmission(Request $request, int $student, Enrollment $enrollment, AdmissionEditService $editor)
+    {
+        abort_unless(can_route('students.show') && can_route('enrollments.show'), 403);
+        abort_unless((int) $enrollment->student_id === $student, 404);
+        $this->authorize('update', $enrollment);
+        $data = $request->validate([
+            'edit_key' => 'required|string|size:64',
+            'admission_date' => 'required|date_format:Y-m-d|before_or_equal:today',
+            'schedule' => 'sometimes|array|max:12',
+            'schedule.*' => 'array:amount,due_date',
+            'schedule.*.amount' => ['required', 'regex:/^\d{1,8}(?:\.\d{1,2})?$/D', 'numeric', 'gt:0'],
+            'schedule.*.due_date' => 'required|date_format:Y-m-d',
+            'edit_reason' => 'required|string|min:5|max:500',
+        ]);
+        $editor->save($enrollment, $data);
+
+        return redirect(EnrollmentLink::detail($enrollment))->with('success', 'Admission updated.');
+    }
+
     public function correctBatch(Request $request, Enrollment $enrollment)
     {
         $this->authorize('update', $enrollment);
@@ -137,15 +157,21 @@ class EnrollmentController extends Controller
         $this->authorize('transfer', $enrollment);
         
         $validated = $request->validate([
-            'new_batch_id' => 'required|exists:batches,id',
-            'transfer_date' => 'nullable|date',
+            'new_batch_id' => 'required|integer|exists:batches,id',
+            'source_batch_id' => 'required|integer',
+            'source_status' => 'sometimes|required|in:active,dropped',
+            'transfer_date' => 'required|date_format:Y-m-d|before_or_equal:today',
+            'transfer_reason' => 'required|string|min:5|max:500',
         ]);
         
         try {
             $newEnrollment = $this->enrollmentService->transferStudent(
                 $enrollment->id,
                 $validated['new_batch_id'],
-                $validated['transfer_date'] ?? null
+                $validated['transfer_date'],
+                transferReason: $validated['transfer_reason'],
+                expectedBatch: (int) $validated['source_batch_id'],
+                expectedStatus: $validated['source_status'] ?? 'active'
             );
             $payWarning = app(PayrollService::class)->refreshBatchDue($enrollment->batch_id, $request->user());
             if (!$request->expectsJson()) {
@@ -158,9 +184,9 @@ class EnrollmentController extends Controller
                 'new_enrollment' => $newEnrollment
             ]);
             
-        } catch (\Exception $e) {
+        } catch (\InvalidArgumentException $e) {
             if (!$request->expectsJson()) {
-                return back()->withErrors(['transfer' => $e->getMessage()]);
+                return back()->withInput()->withErrors(['transfer' => $e->getMessage()]);
             }
             return response()->json([
                 'message' => $e->getMessage()

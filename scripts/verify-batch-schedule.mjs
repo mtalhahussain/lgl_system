@@ -55,7 +55,30 @@ try {
     assert.equal(await evaluate(`for(let i=0;i<6;i++) document.getElementById('schedule-add').click();document.getElementById('schedule-add').hidden`),true);
     assert.equal(await evaluate(`document.querySelector('.schedule-remove').click();document.getElementById('schedule-add').hidden`),false);
     assert.equal(await evaluate(`document.getElementById('end_date').value='2026-11-20';document.getElementById('end_date').dispatchEvent(new Event('change'));document.getElementById('end_date').validity.customError`),true);
-    console.log('PASS: schedule add, unique weekdays, remove, seven-day cap, re-add and date bounds (isolated browser).');
+    await evaluate(await readFile('resources/vendor/flatpickr/flatpickr.js', 'utf8'));
+    const pickers = (await readFile('resources/js/date-time-pickers.js', 'utf8'))
+        .replace("import '../vendor/flatpickr/flatpickr.js';", '').replace('export function', 'function');
+    await evaluate(`(() => { ${pickers}; initDateTimePickers(); })()`);
+    const times = await evaluate(`(async () => {
+        document.getElementById('schedule-add').click();
+        await new Promise(resolve => setTimeout(resolve, 25));
+        const rows = document.querySelectorAll('.schedule-row');
+        return [rows[0], rows[rows.length - 1]].flatMap(row =>
+            [...row.querySelectorAll('input[name]')].map(input => {
+                const picker = input._flatpickr;
+                picker.open();
+                const [hour, minute, period] = picker.calendarContainer.querySelectorAll('.lgl-time-controls select');
+                const hours = Number(hour.value) % 12 + (period.value === 'PM' ? 12 : 0);
+                const shown = String(hours).padStart(2, '0') + ':' + minute.value.padStart(2, '0');
+                picker.calendarContainer.querySelector('.lgl-picker-action.is-primary').click();
+                return [shown, new FormData(input.form).get(input.name), picker.altInput.checkValidity(), picker.isOpen];
+            }));
+    })()`);
+    assert.equal(times.length, 4);
+    for (const [shown, submitted, valid, open] of times) {
+        assert.deepEqual([submitted, valid, open], [shown, true, false], 'Done accepts the displayed time without touching the dropdowns');
+    }
+    console.log('PASS: schedule rows, unique weekdays, seven-day cap, date bounds and direct Done for Start/End on existing and added rows.');
 } finally {
     socket?.close();
     browser.kill();

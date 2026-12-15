@@ -51,7 +51,8 @@ class AttendanceController extends Controller
             $visible->whereHas('batch.enrollments', fn ($query) => $query->where('student_id', $selectedStudent)
                 ->whereColumn('enrollment_date', '<=', 'class_sessions.session_date')
                 ->where(fn ($query) => $query->whereIn('status', ['active', 'completed'])
-                    ->orWhere(fn ($query) => $query->where('status', 'transferred')->whereColumn('transfer_date', '>=', 'class_sessions.session_date'))
+                    ->orWhere(fn ($query) => $query->where('status', 'transferred')->whereColumn('transfer_date', '>', 'class_sessions.session_date')
+                        ->where(fn ($cutoff) => $cutoff->whereNull('dropout_date')->orWhereColumn('dropout_date', '>=', 'class_sessions.session_date')))
                     ->orWhere(fn ($query) => $query->where('status', 'dropped')->whereColumn('dropout_date', '>=', 'class_sessions.session_date'))));
         }
         $recordScope = fn ($query) => $query->when($selectedStudent, fn ($query) => $query->where('student_id', $selectedStudent));
@@ -134,7 +135,7 @@ class AttendanceController extends Controller
         $session->load(['batch.course:id,name,level', 'attendances.student:id,name']);
 
         $session->load(['makeupFor', 'makeupClasses', 'teachingRecorder:id,name']);
-        $teacherPunches = BiometricPunch::where('user_id', $session->batch->teacher_id)
+        $teacherPunches = BiometricPunch::where('user_id', $session->batch->teacher_id)->whereNotNull('user_id')
             ->where('result', 'teacher')->whereDate('punched_at', $session->session_date->toDateString())
             ->orderBy('punched_at')->get(['punched_at']);
 

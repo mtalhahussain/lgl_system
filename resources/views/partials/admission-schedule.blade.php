@@ -7,7 +7,7 @@
             </div>
         </div>
         <div id="schedule_rows" class="mt-3">
-            <p class="form-section-note">Fill only needed rows. Amounts must add up to the fee after discount.</p>
+            <p class="form-section-note">Fill only needed rows. Enter the level fee after discount. Any admission fee is added automatically to the earliest installment.</p>
             @for($index = 0; $index < 12; $index++)
                 <div class="row g-3 mb-2">
                     <div class="col-md-6"><label class="form-label" for="amount_{{ $index }}">Installment {{ $index + 1 }} amount</label><input class="form-control" id="amount_{{ $index }}" name="schedule[{{ $index }}][amount]" type="number" min="0" step="0.01" value="{{ old('schedule.'.$index.'.amount') }}" disabled></div>

@@ -13,8 +13,15 @@ class EnrollmentService
     public function details(Enrollment $enrollment): array
     {
         $enrollment->loadMissing(['batch.course', 'feeInstallments', 'transferredToBatch', 'payments.reversal', 'refunds']);
-        $transferBatches = Batch::where('course_id', $enrollment->batch->course_id)
-            ->where('id', '!=', $enrollment->batch_id)->whereIn('status', ['upcoming', 'ongoing'])->get(['id', 'name']);
+        $transferBatches = collect();
+        if (in_array($enrollment->status, ['active', 'dropped'], true) && (can_route('enrollments.transfer') || can_route('enrollments.correct-batch'))) {
+            $transferBatches = Batch::with(['teacher:id,name', 'schedules'])->withCount('activeEnrollments')
+                ->where('course_id', $enrollment->batch->course_id)
+                ->whereIn('status', ['upcoming', 'ongoing'])
+                ->whereDoesntHave('enrollments', fn ($query) => $query->where('student_id', $enrollment->student_id))
+                ->orderBy('name')->get()
+                ->filter(fn ($batch) => $batch->active_enrollments_count < $batch->max_students);
+        }
 
         return compact('enrollment', 'transferBatches');
     }
@@ -33,11 +40,14 @@ class EnrollmentService
      * Enroll a student in a batch
      */
     public function enrollStudent($studentId, $batchId, $discountPercentage = 0, $installments = 1, ?array $schedule = null,
-        ?int $discountMinor = null, $scheduleStart = null)
+        ?int $discountMinor = null, $scheduleStart = null, int $admissionMinor = 0)
     {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($studentId, $batchId, $discountPercentage, $installments, $schedule, $discountMinor, $scheduleStart) {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($studentId, $batchId, $discountPercentage, $installments, $schedule, $discountMinor, $scheduleStart, $admissionMinor) {
             $batch = Batch::with('course')->lockForUpdate()->findOrFail($batchId);
-            $student = User::students()->where('is_active', true)->findOrFail($studentId);
+            $student = User::students()->where('is_active', true)->lockForUpdate()->findOrFail($studentId);
+            if ($admissionMinor < 0 || ($admissionMinor && $student->enrollments()->lockForUpdate()->first())) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['admission_fee' => 'Admission fee is only available on the first admission.']);
+            }
             if (! in_array($batch->status, ['upcoming', 'ongoing'], true) || ! $batch->course->is_active) {
                 throw new \InvalidArgumentException('Batch or level is not open for enrollment.');
             }
@@ -51,7 +61,11 @@ class EnrollmentService
             if ($discountMinor !== null && ($discountMinor < 0 || $discountMinor > \App\Support\Money::minor($structure['original_fee']))) {
                 throw new \InvalidArgumentException('Discount amount cannot exceed the level fee.');
             }
+            if ($admissionMinor + \App\Support\Money::minor($structure['original_fee']) > 9999999999) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['admission_fee' => 'Combined fees cannot exceed 99,999,999.99.']);
+            }
             $enrollment = Enrollment::create([
+                'admission_fee' => \App\Support\Money::decimal($admissionMinor),
                 'batch_id' => $batch->id, 'student_id' => $student->id, 'enrollment_date' => now(),
                 'status' => 'active', 'total_fee' => $structure['original_fee'],
                 // A package passes its exact allocated discount instead of a percentage.
@@ -65,7 +79,7 @@ class EnrollmentService
             }
             \App\Models\AuditLog::create(['actor_id' => auth()->id(), 'action' => 'enrollment.created',
                 'subject_type' => 'enrollment', 'subject_id' => $enrollment->id,
-                'changes' => ['batch_id' => $batch->id, 'total_fee' => $enrollment->total_fee, 'discount_amount' => $enrollment->discount_amount]]);
+                'changes' => ['batch_id' => $batch->id, 'admission_fee' => $enrollment->admission_fee, 'total_fee' => $enrollment->total_fee, 'discount_amount' => $enrollment->discount_amount]]);
 
             return $enrollment->load(['student', 'batch.course', 'feeInstallments']);
         });
@@ -192,21 +206,30 @@ class EnrollmentService
     /**
      * Transfer a student to a different batch
      */
-    public function transferStudent($enrollmentId, $newBatchId, $transferDate = null, ?string $correctionReason = null)
+    public function transferStudent($enrollmentId, $newBatchId, $transferDate = null, ?string $correctionReason = null, ?string $transferReason = null, ?int $expectedBatch = null, string $expectedStatus = 'active')
     {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($enrollmentId, $newBatchId, $transferDate, $correctionReason) {
-            $sourceBatch = Enrollment::findOrFail($enrollmentId)->batch_id;
+        $sourceBatch = $expectedBatch ?? Enrollment::findOrFail($enrollmentId)->batch_id;
+
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($enrollmentId, $newBatchId, $transferDate, $correctionReason, $transferReason, $sourceBatch, $expectedStatus) {
             $lockedBatches = Batch::whereIn('id', [$sourceBatch, $newBatchId])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $source = Enrollment::lockForUpdate()->findOrFail($enrollmentId);
             $target = $lockedBatches->get($newBatchId);
-            if (! $target || $source->batch_id === $target->id || $source->status !== 'active'
+            if ((int) $source->batch_id !== (int) $sourceBatch) {
+                throw new \InvalidArgumentException('The student has already changed batches. Reload the profile.');
+            }
+            $rejoining = $source->status === 'dropped';
+            if ($source->status !== $expectedStatus || ! in_array($source->status, ['active', 'dropped'], true)
+                || ($rejoining && ($correctionReason !== null || ! $source->dropout_date || ! $source->student->is_active))) {
+                throw new \InvalidArgumentException('Admission status changed or student is inactive. Reload the profile.');
+            }
+            if (! $target || $source->batch_id === $target->id
                 || $source->batch->course_id !== $target->course_id || ! in_array($target->status, ['upcoming', 'ongoing'], true)
                 || ! $target->hasCapacity() || Enrollment::where('batch_id', $target->id)->where('student_id', $source->student_id)->exists()) {
-                throw new \InvalidArgumentException('Transfer requires an active enrollment, available same-level batch and no prior target enrollment.');
+                throw new \InvalidArgumentException('Choose an available same-level batch with no prior admission for this student.');
             }
-            if (\App\Support\Money::minor($source->paid_amount) !== 0 || $source->payments()->exists()
-                || $source->feeInstallments()->whereIn('status', ['paid', 'cancelled'])->exists()) {
-                throw new \InvalidArgumentException('Transfers with financial activity are not supported.');
+            $keepLedger = $source->payments()->exists() || $source->refunds()->exists() || $source->enrollment_package_id;
+            if ($correctionReason !== null && ($keepLedger || $source->feeInstallments()->whereIn('status', ['paid', 'cancelled'])->exists())) {
+                throw new \InvalidArgumentException('Batch correction requires an unpaid individual admission without payment history.');
             }
             app(PaymentService::class)->assertReconciled($source);
             if ($correctionReason !== null) {
@@ -225,19 +248,44 @@ class EnrollmentService
                 }
             }
             $date = $transferDate ? Carbon::parse($transferDate)->startOfDay() : today();
+            if ($rejoining && $date->lt($source->dropout_date)) {
+                throw new \InvalidArgumentException('Transfer date cannot be before withdrawal.');
+            }
             if ($date->lt($source->enrollment_date) || $date->gt(today())) {
                 throw new \InvalidArgumentException('Transfer date must be between admission date and today.');
             }
-            $new = Enrollment::create(['student_id' => $source->student_id, 'batch_id' => $target->id,
-                'enrollment_date' => $correctionReason !== null ? $source->enrollment_date : $date, 'status' => 'active', 'total_fee' => $source->total_fee,
-                'discount_amount' => $source->discount_amount, 'paid_amount' => 0, 'transferred_from_enrollment_id' => $source->id]);
-            $source->feeInstallments()->update(['enrollment_id' => $new->id]);
-            $source->update(['status' => 'transferred', 'transfer_date' => $date, 'transferred_to_batch_id' => $target->id]);
+            if ($correctionReason === null) {
+                // Serialize the cutover with attendance marking, which locks the class session.
+                $sessions = $source->batch->classSessions()->where('session_date', '>=', $date->toDateString())
+                    ->where('session_date', '<=', today()->toDateString())->lockForUpdate()->pluck('id');
+                if (\App\Models\Attendance::whereIn('class_session_id', $sessions)->where('student_id', $source->student_id)->lockForUpdate()->first()) {
+                    throw new \InvalidArgumentException('Choose a date after the last recorded attendance in the previous batch.');
+                }
+            }
+            $transfer = ['status' => 'transferred', 'transfer_date' => $date, 'transferred_to_batch_id' => $target->id];
+            if ($keepLedger || \App\Support\Money::minor($source->admission_fee)) {
+                // Keep the agreement ID stable for immutable payments, refunds, package links and reversals.
+                $history = $source->only(['student_id', 'batch_id', 'enrollment_date', 'total_fee', 'discount_amount', 'transferred_from_enrollment_id', 'dropout_date', 'dropout_reason']);
+                $source->update(['batch_id' => $target->id, 'enrollment_date' => $correctionReason !== null ? $source->enrollment_date : $date, 'transferred_from_enrollment_id' => null,
+                    'status' => 'active', 'dropout_date' => null, 'dropout_reason' => null]);
+                $previous = Enrollment::create($history + $transfer);
+                $source->update(['transferred_from_enrollment_id' => $previous->id]);
+                $new = $source->unsetRelation('batch');
+            } else {
+                $previous = $source;
+                $new = Enrollment::create(['student_id' => $source->student_id, 'batch_id' => $target->id,
+                    'enrollment_date' => $correctionReason !== null ? $source->enrollment_date : $date, 'status' => 'active', 'total_fee' => $source->total_fee,
+                    'discount_amount' => $source->discount_amount, 'paid_amount' => 0, 'transferred_from_enrollment_id' => $source->id]);
+                $source->feeInstallments()->update(['enrollment_id' => $new->id]);
+                $source->update($transfer);
+            }
             \App\Models\AuditLog::create(['actor_id' => auth()->id(), 'action' => 'enrollment.transferred',
-                'subject_type' => 'enrollment', 'subject_id' => $source->id, 'changes' => ['target_enrollment_id' => $new->id]]);
+                'subject_type' => 'enrollment', 'subject_id' => $previous->id, 'reason' => $transferReason,
+                'changes' => ['target_enrollment_id' => $new->id, 'from_batch_id' => $sourceBatch,
+                    'to_batch_id' => $target->id, 'transfer_date' => $date->toDateString(), 'previous_status' => $expectedStatus]]);
             if ($correctionReason !== null) {
                 \App\Models\AuditLog::create(['actor_id' => auth()->id(), 'action' => 'enrollment.batch_corrected',
-                    'subject_type' => 'enrollment', 'subject_id' => $source->id, 'reason' => trim($correctionReason),
+                    'subject_type' => 'enrollment', 'subject_id' => $previous->id, 'reason' => trim($correctionReason),
                     'changes' => ['from_batch_id' => $sourceBatch, 'to_batch_id' => $target->id, 'target_enrollment_id' => $new->id]]);
             }
 
@@ -359,7 +407,7 @@ class EnrollmentService
                 'batch_id' => $batch->id,
                 'batch_name' => $batch->name,
                 'course' => $batch->course->name.' - '.$batch->course->level,
-                'teacher' => $batch->teacher->name,
+                'teacher' => $batch->teacher?->name ?? 'Not assigned',
                 'max_capacity' => $batch->max_students,
                 'current_enrollments' => $currentEnrollments,
                 'available_spots' => $batch->available_spots,

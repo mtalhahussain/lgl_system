@@ -27,7 +27,7 @@
                     $open = $installments->filter(fn ($row) => \App\Support\Money::minor($row->outstanding_amount) > 0);
                     $next = $open->first();
                     $state = $installments->isEmpty() ? 'no schedule' : ($open->isEmpty() ? 'paid' : ($open->contains(fn ($row) => $row->due_date->lt(today())) ? 'overdue' : 'due'));
-                    $net = \App\Support\Money::decimal(max(0, \App\Support\Money::minor($enrollment->total_fee) - \App\Support\Money::minor($enrollment->discount_amount)));
+                    $net = \App\Support\Money::decimal(max(0, $enrollment->payableMinor()));
                     $detailId = 'ledger_detail_'.$enrollment->id;
                 @endphp
                 <tr>
@@ -64,7 +64,7 @@
                                     @endforelse
                                     </tbody>
                                 </table>
-                                <p class="cell-sub mt-2">Agreed {{ currency_format($enrollment->total_fee) }}; discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id) <a href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#fee-heading">Edit discount</a>@endif
+                                <p class="cell-sub mt-2">Level {{ currency_format($enrollment->total_fee) }} @if($enrollment->admission_fee > 0) + admission {{ currency_format($enrollment->admission_fee) }} @endif, discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id) <a href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#fee-heading">Edit discount</a>@endif
                                 @if($enrollment->enrollment_package_id)<a href="{{ route('enrollment-packages.show', $enrollment->enrollment_package_id) }}">Package agreement</a>@endif</p>
                                 @if(can_route('whatsapp.index'))
                                     <div class="d-flex justify-content-between align-items-baseline mt-3">

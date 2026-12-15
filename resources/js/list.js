@@ -225,11 +225,12 @@ export function initDiscountPreview(root = document) {
                 return;
             }
             const newDiscount = fixed ? basisPoints : Math.floor((gross * basisPoints + 5000) / 10000);
-            const oldNet = gross - oldDiscount;
-            const newNet = gross - newDiscount;
+            const admission = Number(data.admission || 0);
+            const oldNet = gross + admission - oldDiscount;
+            const newNet = gross + admission - newDiscount;
             const oldDue = Math.max(0, oldNet - kept);
-            const refund = Math.max(0, kept - newNet);
-            const newDue = Math.max(0, newNet - kept);
+            const refund = Math.max(0, kept - newNet + Number(data.admissionDue || 0));
+            const newDue = Math.max(0, newNet - kept + refund);
             const from = fixed ? `${money(oldDiscount)} → ${money(newDiscount)}` : `${data.currentPercent}% → ${input.value.trim()}%`;
             let tone = 'info';
             let text;

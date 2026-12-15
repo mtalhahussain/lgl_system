@@ -65,7 +65,7 @@
                         @endif
                         <x-list.row-menu :label="$person->name">
                             <li><a class="dropdown-item" href="{{ route($kind.'.show', $person) }}"><i class="fas fa-eye me-2" aria-hidden="true"></i>View</a></li>
-                            @if(can_route($kind.'.edit'))<li><a class="dropdown-item" href="{{ route($kind.'.edit', $person) }}"><i class="fas fa-pen me-2" aria-hidden="true"></i>Edit</a></li>@endif
+                            @if(can_route($kind.'.edit'))<li><a class="dropdown-item" href="{{ route($kind.'.edit', $person) }}"><i class="fas fa-pen me-2" aria-hidden="true"></i>{{ $students ? 'Edit Student' : 'Edit' }}</a></li>@endif
                             @if($students && can_route('fees.student'))<li><a class="dropdown-item" href="{{ route('fees.student', $person) }}"><i class="fas fa-money-bill me-2" aria-hidden="true"></i>Fees</a></li>@endif
                             @if($students && $person->is_active) @if(can_route('students.create'))<li><a class="dropdown-item" href="{{ route('students.create', ['student_id' => $person->id]) }}">Add admission</a></li>@endif @endif
                             @if($canViewAdmissions)
@@ -74,6 +74,9 @@
                                         <i class="fas fa-file-signature me-2" aria-hidden="true"></i>{{ $admission->batch?->name }} #{{ $admission->id }}
                                         <span class="cell-sub">{{ $canChangeAdmissions && $admission->status === 'active' ? 'View / transfer / withdraw' : 'View admission' }}</span>
                                     </a></li>
+                                    @if($canChangeAdmissions && in_array($admission->status, ['active', 'dropped'], true))
+                                        <li><a class="dropdown-item" href="{{ \App\Support\EnrollmentLink::detail($admission) }}#transfer-batch"><i class="fas fa-right-left me-2" aria-hidden="true"></i>Transfer batch &middot; {{ $admission->batch?->name }}</a></li>
+                                    @endif
                                 @endforeach
                             @endif
                             @if($person->is_active && can_route($kind.'.destroy'))

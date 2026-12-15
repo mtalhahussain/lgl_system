@@ -142,6 +142,10 @@ h1 { font-size:25px; letter-spacing:-.7px; font-weight:700; margin-bottom:20px; 
 
 /* Profile pages: identity hero and contact facts */
 .profile-hero { display:flex; align-items:center; gap:20px; padding:24px 26px; margin-bottom:20px; background:linear-gradient(120deg,#fff 55%,#fff8df); }
+#admission-details { display:grid; grid-template-columns:minmax(0,1fr); margin-top:20px; gap:20px; scroll-margin-top:100px; }
+#admission-details > * { margin-bottom:0; }
+#transfer-batch { scroll-margin-top:100px; }
+@media(max-width:767.98px) { #admission-details { scroll-margin-top:90px; } }
 .profile-avatar { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:72px; height:72px; border-radius:20px; background:linear-gradient(135deg,#b91c1c,#991b1b); color:#fff; font-size:24px; font-weight:750; letter-spacing:.5px; box-shadow:0 8px 20px #b91c1c33; }
 .profile-identity { min-width:0; flex:1; } .profile-identity h1 { margin:4px 0 8px; overflow-wrap:anywhere; }
 .profile-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; font-size:12px; color:var(--muted); } .profile-meta i { margin-right:6px; color:#a8a29e; }
@@ -235,7 +239,8 @@ h1 { font-size:25px; letter-spacing:-.7px; font-weight:700; margin-bottom:20px; 
 .form-panel { padding:0; margin-bottom:24px; }
 .admission-student-picker { padding:20px 24px; margin-bottom:20px; }
 .admission-student-picker-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:start; }
-.admission-student-picker-row > .form-select,.admission-student-picker-row > .select2-container { min-width:0; width:100%!important; }
+.admission-student-picker-row > .form-select:not(.select2-hidden-accessible),.admission-student-picker-row > .select2-container { min-width:0; width:100%!important; }
+.admission-student-picker + .form-panel .form-section-note { overflow-wrap:anywhere; }
 .admission-student-picker-row > .btn { white-space:nowrap; min-height:42px; }
 @media(max-width:575.98px) { .admission-student-picker { padding:16px; } .admission-student-picker-row { grid-template-columns:minmax(0,1fr); gap:10px; } .admission-student-picker-row > .btn { justify-self:start; } }
 .form-section { padding:22px 24px; border-bottom:1px solid var(--line); }

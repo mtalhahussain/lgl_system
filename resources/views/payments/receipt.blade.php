@@ -15,7 +15,7 @@
     $summary = $details['fee_summary'] ?? [
         'total_fee' => $enrollment->total_fee,
         'discount' => $enrollment->discount_amount,
-        'payable' => \App\Support\Money::decimal(\App\Support\Money::minor($enrollment->total_fee) - \App\Support\Money::minor($enrollment->discount_amount)),
+        'payable' => \App\Support\Money::decimal($enrollment->payableMinor()),
         'paid' => $enrollment->net_paid,
         'outstanding' => $enrollment->remaining_fee,
     ];
@@ -42,9 +42,18 @@
         </div>
         <dl class="doc-rows">
             <div><dt>Paid on this receipt</dt><dd><strong>{{ $currency }} {{ number_format($payment->amount, 2) }}</strong></dd></div>
+            @if(($summary['admission_fee'] ?? 0) > 0)
+                <div><dt>Admission fee paid this receipt</dt><dd>{{ $currency }} {{ number_format($payment->admission_fee_amount, 2) }}</dd></div>
+                <div><dt>Level fee paid this receipt</dt><dd>{{ $currency }} {{ number_format($payment->level_fee_amount, 2) }}</dd></div>
+                <div><dt>One-time admission fee</dt><dd>{{ $currency }} {{ number_format($summary['admission_fee'], 2) }}</dd></div>
+            @endif
             <div><dt>Total course fee</dt><dd>{{ $currency }} {{ number_format($summary['total_fee'], 2) }}</dd></div>
             @if(\App\Support\Money::minor($summary['discount']) > 0)
                 <div><dt>Discount given</dt><dd>{{ $currency }} {{ number_format($summary['discount'], 2) }}</dd></div>
+            @endif
+            @if(($summary['admission_fee'] ?? 0) > 0)
+                <div><dt>Total payable</dt><dd>{{ $currency }} {{ number_format($summary['payable'], 2) }}</dd></div>
+            @elseif($summary['discount'] > 0)
                 <div><dt>Fee after discount</dt><dd><strong>{{ $currency }} {{ number_format($summary['payable'], 2) }}</strong></dd></div>
             @endif
             <div><dt>{{ $savedSummary ? 'Total paid including this receipt' : 'Total paid to date' }}</dt><dd>{{ $currency }} {{ number_format($summary['paid'], 2) }}</dd></div>

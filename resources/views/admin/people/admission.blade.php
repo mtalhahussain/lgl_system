@@ -1,15 +1,21 @@
 @php
-    $net = \App\Support\Money::decimal(max(0, \App\Support\Money::minor($enrollment->total_fee) - \App\Support\Money::minor($enrollment->discount_amount)));
+    $net = \App\Support\Money::decimal(max(0, $enrollment->payableMinor()));
     $progress = (int) min(100, round($enrollment->payment_progress_percentage));
     $installments = $enrollment->feeInstallments->sortBy('due_date');
+    $rejoining = $enrollment->status === 'dropped' && can_route('enrollments.transfer');
+    $showActions = $enrollment->status === 'active'
+        && (can_route('enrollments.withdraw') || can_route('enrollments.transfer') || can_route('enrollments.correct-batch'));
 @endphp
 @if($enrollment->enrollment_package_id)
     <div class="alert alert-info">Part of a multi-level package. <a href="{{ route('enrollment-packages.show', $enrollment->enrollment_package_id) }}">View package agreement</a>. Module prices are fixed by the package agreement.</div>
 @endif
 
 @if($enrollment->status === 'dropped')
-    <div class="alert alert-secondary">Withdrawn {{ $enrollment->dropout_date?->format('d M Y') }}: {{ $enrollment->dropout_reason }}. Agreement and debt are retained.</div>
+    <div class="alert alert-secondary">Withdrawn {{ $enrollment->dropout_date?->format('d M Y') }}: {{ $enrollment->dropout_reason }}. Agreement and debt are retained.
+        @if($rejoining)<a class="btn btn-outline-primary ms-2" href="#transfer-batch">Transfer batch</a>@endif
+    </div>
 @elseif($enrollment->status === 'transferred')
+    @if($enrollment->dropout_date)<div class="alert alert-secondary">Withdrawn {{ $enrollment->dropout_date->format('d M Y') }}: {{ $enrollment->dropout_reason }}</div>@endif
     <div class="alert alert-secondary">Transferred {{ $enrollment->transfer_date?->format('d M Y') }} to {{ $enrollment->transferredToBatch?->name ?? 'another batch' }}. Schedule moved to the new enrollment.</div>
 @endif
 
@@ -17,7 +23,10 @@
     <section class="panel" aria-labelledby="fee-heading">
         <div class="panel-heading"><h2 id="fee-heading">Fee agreement</h2><span class="status-pill">{{ $progress }}% paid</span></div>
         <div class="pad-panel-body-lg">
-            <div class="finance-row"><span>Agreed fee</span><strong>{{ currency_format($enrollment->total_fee) }}</strong></div>
+            <div class="finance-row"><span>{{ $enrollment->admission_fee > 0 ? 'Level fee' : 'Agreed fee' }}</span><strong>{{ currency_format($enrollment->total_fee) }}</strong></div>
+            @if($enrollment->admission_fee > 0)
+                <div class="finance-row"><span>Admission fee</span><strong>{{ currency_format($enrollment->admission_fee) }}</strong></div>
+            @endif
             <div class="finance-row"><span>Discount</span><strong>{{ currency_format($enrollment->discount_amount) }}</strong></div>
             <div class="finance-row"><span>Net payable</span><strong>{{ currency_format($net) }}</strong></div>
             @if(\App\Support\Money::minor($enrollment->refunded_amount ?? '0') > 0)
@@ -29,42 +38,7 @@
             @endif
             <div class="finance-row"><span>Outstanding</span><strong>{{ currency_format($enrollment->remaining_fee) }}</strong></div>
             <div class="balance-bar mt-3" role="progressbar" aria-label="Fee paid" aria-valuenow="{{ $progress }}" aria-valuemin="0" aria-valuemax="99999999.99"><span class="{{ pct_class($progress) }}"></span></div>
-            @if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id)
-                <details class="mt-3 d-print-none" @if($errors->hasAny(['discount_amount', 'reason', 'refund_method', 'submission_key'])) open @endif>
-                    <summary class="fw-semibold summary-sm"><i class="fas fa-tag me-1" aria-hidden="true"></i>Edit discount</summary>
-                    <form class="mt-3" method="post" action="{{ route('enrollments.discount', $enrollment) }}" data-confirm="Change the discount? The difference is applied to unpaid installments."
-                        data-discount-preview data-gross="{{ \App\Support\Money::minor($enrollment->total_fee) }}" data-discount="{{ \App\Support\Money::minor($enrollment->discount_amount) }}"
-                        data-kept="{{ \App\Support\Money::minor($enrollment->net_paid) }}"
-                        data-currency-symbol="{{ setting('currency_symbol', 'Rs.') }}" data-currency-position="{{ setting('currency_position', 'before') }}" data-currency-decimals="{{ setting('currency_decimals', 2) }}">
-                        @csrf @method('PATCH')
-                        <label class="form-label" for="discount_amount">Discount amount</label>
-                        <input class="form-control mb-2 @error('discount_amount') is-invalid @enderror" id="discount_amount" name="discount_amount" type="number" min="0" max="99999999.99" step="0.01" value="{{ old('discount_amount', $enrollment->discount_amount) }}" required>
-                        @error('discount_amount')<div class="invalid-feedback d-block mb-2">{{ $message }}</div>@enderror
-                        <p class="form-text mt-0 mb-2">This is the new <strong>total</strong> discount, not an extra one.</p>
-                        <div class="discount-preview mb-3" data-preview role="status" aria-live="polite" hidden></div>
-                        <label class="form-label" for="discount_reason">Reason</label>
-                        <input class="form-control mb-2 @error('reason') is-invalid @enderror" id="discount_reason" name="reason" minlength="5" maxlength="1000" value="{{ old('reason') }}" required>
-                        @error('reason')<div class="invalid-feedback d-block mb-2">{{ $message }}</div>@enderror
-                        <p class="form-text">Of {{ currency_format($enrollment->total_fee) }}. Paid installments stay unchanged; the difference moves through the latest unpaid ones.</p>
-                        @if(\App\Support\Money::minor($enrollment->net_paid) > 0)
-                            <fieldset class="border rounded p-3 mb-3" data-refund-section>
-                                <legend class="float-none w-auto px-1 mb-1 legend-sm">Refund (only if needed)</legend>
-                                <p class="form-text mt-0">Fill this in when the new net fee is below the {{ currency_format($enrollment->net_paid) }} already paid; the difference is recorded as a refund with a slip.</p>
-                                <input type="hidden" name="submission_key" value="{{ old('submission_key', (string) \Illuminate\Support\Str::uuid()) }}">
-                                <label class="form-label" for="refund_method">Refunded by</label>
-                                <select class="form-select mb-2 @error('refund_method') is-invalid @enderror" id="refund_method" name="refund_method">
-                                    <option value="">No refund</option>
-                                    @foreach(\App\Services\PaymentService::REFUND_METHODS as $method => $label)<option value="{{ $method }}" @selected(old('refund_method') === $method)>{{ $label }}</option>@endforeach
-                                </select>
-                                @error('refund_method')<div class="invalid-feedback d-block mb-2">{{ $message }}</div>@enderror
-                                <label class="form-label" for="refund_reference">Refund reference</label>
-                                <input class="form-control" id="refund_reference" name="refund_reference" maxlength="255" value="{{ old('refund_reference') }}" placeholder="Cheque or transaction number">
-                            </fieldset>
-                        @endif
-                        <button class="btn btn-outline-primary w-100">Update discount</button>
-                    </form>
-                </details>
-            @endif
+            @include('admin.people.discount')
         </div>
     </section>
     <section class="panel tw:xl:col-span-2" aria-labelledby="installments-heading">
@@ -94,8 +68,8 @@
     </section>
 </div>
 
-<div class="tw:grid tw:grid-cols-1 tw:gap-5 tw:xl:grid-cols-3">
-    <section class="panel tw:xl:col-span-2" aria-labelledby="payments-heading">
+<div @class(['tw:grid tw:grid-cols-1 tw:gap-5', 'tw:xl:grid-cols-3' => $showActions])>
+    <section @class(['panel', 'tw:xl:col-span-2' => $showActions]) aria-labelledby="payments-heading">
         <div class="panel-heading"><h2 id="payments-heading">Payments</h2></div>
         <div class="table-responsive"><table class="table list-table">
             <thead><tr><th scope="col">Receipt</th><th scope="col">Date</th><th scope="col">Method</th><th scope="col" class="num">Amount</th><th scope="col">Status</th></tr></thead>
@@ -105,7 +79,11 @@
                     <td>@if(can_route('payments.show'))<a href="{{ route('payments.show', $payment) }}">{{ $payment->receipt_number }}</a>@else{{ $payment->receipt_number }}@endif</td>
                     <td>{{ $payment->paid_at?->format('d M Y') ?? '—' }}</td>
                     <td>{{ ucfirst($payment->method) }}</td>
-                    <td class="num">{{ currency_format($payment->amount) }}</td>
+                    <td class="num">{{ currency_format($payment->amount) }}
+                        @if($payment->admission_fee_amount > 0)
+                            <span class="cell-sub">Admission {{ currency_format($payment->admission_fee_amount) }} / Level {{ currency_format($payment->level_fee_amount) }}</span>
+                        @endif
+                    </td>
                     <td><x-list.status :value="$payment->reversal ? 'reversed' : 'paid'" /></td>
                 </tr>
             @empty
@@ -123,35 +101,42 @@
             </tbody>
         </table></div>
     </section>
-    @if($enrollment->status === 'active' && (can_route('enrollments.withdraw') || can_route('enrollments.transfer') || can_route('enrollments.correct-batch')))
+    @if($showActions || $rejoining)
         <section class="panel d-print-none" aria-labelledby="actions-heading">
-            <div class="panel-heading"><h2 id="actions-heading">Change enrollment</h2></div>
+            <div class="panel-heading"><h2 id="actions-heading">{{ $rejoining ? 'Transfer batch' : 'Change enrollment' }}</h2></div>
             <div class="pad-panel-sm">
-                @if($transferBatches->isNotEmpty() && $enrollment->payments->isEmpty() && $enrollment->paid_amount == 0 && !$enrollment->enrollment_package_id)
-                    @if(can_route('enrollments.correct-batch'))<form method="post" action="{{ route('enrollments.correct-batch', $enrollment) }}" data-confirm="Correct this mistaken batch? The original enrollment will remain linked in history.">
-                        @csrf @method('PATCH')
-                        <label class="form-label" for="correction_batch_id">Correct batch</label>
-                        <select id="correction_batch_id" name="new_batch_id" class="form-select mb-2" required>
-                            @foreach($transferBatches as $batch)<option value="{{ $batch->id }}">{{ $batch->name }}</option>@endforeach
-                        </select>
-                        <label class="form-label" for="correction_reason">Correction reason</label>
-                        <input id="correction_reason" name="reason" class="form-control mb-2" minlength="5" maxlength="500" value="{{ old('reason') }}" required>
-                        <button class="btn btn-primary w-100">Correct batch</button>
-                        <p class="form-text">Same level only, before payments or academic records. Fee agreement and admission date stay unchanged; original enrollment stays in history.</p>
-                    </form>@endif
-                    <hr>
+                @include('admin.people.correct-batch')
+                @if(can_route('enrollments.transfer'))
+                    <div id="transfer-batch">
+                        @if($transferBatches->isEmpty())
+                            <p class="form-text">No eligible batch available. Please create a batch at the same level.</p>
+                        @else
+                            <form method="post" action="{{ route('enrollments.transfer', $enrollment) }}" data-confirm="Transfer this student to the selected batch and keep the existing fee plan?">
+                                @csrf
+                                <input type="hidden" name="source_status" value="{{ $enrollment->status }}">
+                                <input type="hidden" name="source_batch_id" value="{{ $enrollment->batch_id }}">
+                                <label class="form-label required" for="new_batch_id">Transfer to batch</label>
+                                <select id="new_batch_id" name="new_batch_id" class="form-select mb-2" required>
+                                    <option value="">Choose a same-level batch</option>
+                                    @foreach($transferBatches as $batch)
+                                        @php
+                                            $times = $batch->orderedSchedules()->map(fn ($slot) => ucfirst($slot->weekday).' '.$slot->start_time->format('g:i A').' - '.$slot->end_time->format('g:i A'))->implode(', ');
+                                        @endphp
+                                        <option value="{{ $batch->id }}" @selected(old('new_batch_id') == $batch->id)>{{ $batch->name }} | {{ $batch->teacher?->name ?? 'Unassigned' }} | {{ $times ?: 'Schedule pending' }}</option>
+                                    @endforeach
+                                </select>
+                                <label class="form-label required" for="transfer_date">Transfer date</label>
+                                <input type="date" class="form-control mb-2" id="transfer_date" name="transfer_date" min="{{ ($enrollment->dropout_date ?? $enrollment->enrollment_date)->toDateString() }}" max="{{ today()->toDateString() }}" value="{{ old('transfer_date', today()->toDateString()) }}" required>
+                                <label class="form-label required" for="transfer_reason">Transfer reason</label>
+                                <input class="form-control mb-2" id="transfer_reason" name="transfer_reason" value="{{ old('transfer_reason') }}" minlength="5" maxlength="500" required>
+                                <button class="btn btn-outline-primary w-100">Transfer batch</button>
+                                <p class="form-text">Attendance switches on this date. Payments, discounts and installments carry over.</p>
+                            </form>
+                        @endif
+                    </div>
+                    @unless($rejoining)<hr>@endunless
                 @endif
-                @if($transferBatches->isNotEmpty() && $enrollment->paid_amount == 0)
-                    @if(can_route('enrollments.transfer'))<form method="post" action="{{ route('enrollments.transfer', $enrollment) }}" data-confirm="Transfer this enrollment and move its schedule?">
-                        @csrf
-                        <label class="form-label" for="new_batch_id">Transfer to batch</label>
-                        <select id="new_batch_id" name="new_batch_id" class="form-select mb-2">@foreach($transferBatches as $batch)<option value="{{ $batch->id }}">{{ $batch->name }}</option>@endforeach</select>
-                        <button class="btn btn-outline-primary w-100">Transfer</button>
-                        <p class="form-text">Same level, unpaid enrollments only.</p>
-                    </form>@endif
-                    <hr>
-                @endif
-                @if(can_route('enrollments.withdraw'))<form method="post" action="{{ route('enrollments.withdraw', $enrollment) }}" data-confirm="Withdraw this enrollment? Existing debt remains due.">
+                @if(! $rejoining && can_route('enrollments.withdraw'))<form method="post" action="{{ route('enrollments.withdraw', $enrollment) }}" data-confirm="Withdraw this enrollment? Existing debt remains due.">
                     @csrf @method('PATCH')
                     <label class="form-label" for="dropout_reason">Withdrawal reason</label>
                     <input class="form-control mb-2" id="dropout_reason" name="dropout_reason" minlength="5" maxlength="500" required>

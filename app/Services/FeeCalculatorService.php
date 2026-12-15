@@ -48,6 +48,9 @@ class FeeCalculatorService
         $schedule = [];
         for ($index = 0; $index < (int) $installments; $index++) {
             $amount = intdiv($net, (int) $installments) + ($index < $net % (int) $installments ? 1 : 0);
+            if ($index === 0) {
+                $amount += \App\Support\Money::minor($enrollment->admission_fee);
+            }
             $schedule[] = ['enrollment_id' => $enrollment->id, 'amount' => \App\Support\Money::decimal($amount),
                 'due_date' => $start->copy()->addMonthsNoOverflow($index)->toDateString(), 'status' => 'pending'];
         }
@@ -88,6 +91,10 @@ class FeeCalculatorService
                 throw new \InvalidArgumentException('Custom installment amounts must equal the net agreed fee.');
             }
 
+            usort($schedule, fn ($a, $b) => $a['due_date'] <=> $b['due_date']);
+            $schedule[0]['amount'] = \App\Support\Money::decimal(\App\Support\Money::minor($schedule[0]['amount'])
+                + \App\Support\Money::minor($enrollment->admission_fee));
+
             return array_map(fn ($row) => FeeInstallment::create(['enrollment_id' => $enrollment->id,
                 'amount' => \App\Support\Money::decimal(\App\Support\Money::minor((string) $row['amount'])),
                 'due_date' => $row['due_date'], 'status' => 'pending']), $schedule);
@@ -103,9 +110,9 @@ class FeeCalculatorService
 
         $totalFee = $enrollment->total_fee;
         $discountAmount = $enrollment->discount_amount;
-        $finalFee = $totalFee - $discountAmount;
-        $paidAmount = $enrollment->paid_amount;
-        $remainingAmount = $finalFee - $paidAmount;
+        $finalFee = \App\Support\Money::decimal($enrollment->payableMinor());
+        $paidAmount = $enrollment->net_paid;
+        $remainingAmount = $enrollment->remaining_fee;
 
         $installments = $enrollment->feeInstallments;
         $pendingInstallments = $installments->where('status', 'pending');
@@ -118,6 +125,7 @@ class FeeCalculatorService
             'course_name' => $enrollment->batch->course->name.' - '.$enrollment->batch->course->level,
             'batch_name' => $enrollment->batch->name,
             'total_fee' => $totalFee,
+            'admission_fee' => $enrollment->admission_fee,
             'discount_amount' => $discountAmount,
             'final_fee' => $finalFee,
             'paid_amount' => $paidAmount,

@@ -46,7 +46,7 @@ class InstallmentController extends Controller
         return response()->json([
             'student_name' => $enrollment->student->name,
             'course_name' => $enrollment->batch->course->name,
-            'total_fees' => \App\Support\Money::decimal(\App\Support\Money::minor($enrollment->total_fee) - \App\Support\Money::minor($enrollment->discount_amount)),
+            'total_fees' => \App\Support\Money::decimal($enrollment->payableMinor()),
             'has_installments' => $enrollment->feeInstallments()->exists(),
         ]);
     }

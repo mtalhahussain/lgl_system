@@ -287,7 +287,7 @@ class DashboardController extends Controller
                 return [
                     'batch_name' => $batch->name,
                     'course' => $batch->course->name . ' - ' . $batch->course->level,
-                    'teacher' => $batch->teacher->name,
+                    'teacher' => $batch->teacher?->name ?? 'Not assigned',
                     'current_enrollments' => $enrollmentCount,
                     'max_capacity' => $batch->max_students,
                     'utilization_rate' => round($utilizationRate, 2),

@@ -39,7 +39,7 @@ function friendlyControls(input, picker) {
         picker.currentYearElement.parentElement.after(year);
         year.addEventListener('change', () => picker.changeYear(Number(year.value)));
     }
-    let hour, minute, period;
+    let hour, minute, period, updateTime;
     if (picker.config.enableTime) {
         const group = document.createElement('div');
         group.className = 'lgl-time-controls';
@@ -49,7 +49,7 @@ function friendlyControls(input, picker) {
         hour = hours.select; minute = minutes.select; period = periods.select;
         group.append(hours.wrapper, minutes.wrapper, periods.wrapper);
         picker.timeContainer.after(group);
-        const updateTime = () => {
+        updateTime = () => {
             const selected = picker.selectedDates[0] || new Date();
             const date = new Date(selected.getTime());
             date.setHours(Number(hour.value) % 12 + (period.value === 'PM' ? 12 : 0), Number(minute.value), 0, 0);
@@ -73,7 +73,10 @@ function friendlyControls(input, picker) {
         if (!picker.config.enableTime) picker.close();
     });
     button('Clear', () => { picker.clear(); picker.close(); });
-    button('Done', () => picker.close(), true);
+    button('Done', () => {
+        if (picker.config.noCalendar && !input.value && !field.value) updateTime();
+        picker.close();
+    }, true);
     calendar.append(actions);
     const sync = () => {
         if (year) {

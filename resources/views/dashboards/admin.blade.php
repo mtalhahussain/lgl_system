@@ -12,7 +12,6 @@
     <div class="panel metric"><div><div class="metric-label">This month collected</div><div class="metric-value metric-value-sm">{{ $finance ? currency_format($finance['This month net collected']) : 'Unavailable' }}</div><div class="metric-note">Net of period reversals</div></div><span class="metric-icon" class="text-teal"><i class="fas fa-wallet" aria-hidden="true"></i></span></div>
 </div>
 @include('dashboards.partials.batches-ending-soon')
-@include('dashboards.partials.teacher-next-classes')
 <div class="tw:grid tw:grid-cols-1 tw:gap-5 tw:xl:grid-cols-3 tw:mb-6">
     <section class="panel tw:xl:col-span-2">
         <div class="panel-heading"><h2>Recent admissions</h2><a href="{{ route('students.index') }}" class="link-mini">View all <i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></a></div>

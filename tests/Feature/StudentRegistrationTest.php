@@ -51,6 +51,80 @@ class StudentRegistrationTest extends TestCase
         $this->assertSame(1, Enrollment::count());
     }
 
+    public function test_one_time_fee_stays_on_first_installment_across_transfer_and_later_admissions(): void
+    {
+        $this->get('/students/create')->assertSee('name="admission_fee"', false);
+        $this->post('/students', ['batch_id' => null, 'admission_fee' => '20'] + $this->data())->assertSessionHasErrors('admission_fee');
+        $this->post('/students', ['admission_fee' => '20'] + $this->data())->assertSessionHasNoErrors();
+        $row = Enrollment::sole();
+        $this->assertSame(['50.01', '30.00', '30.00'], $row->feeInstallments()->orderBy('id')->get()->pluck('amount')->all());
+        $this->assertSame('110.01', $row->remaining_fee);
+        $this->get('/students/create?student_id='.$row->student_id)->assertDontSee('name="admission_fee"', false);
+        $target = $this->batch->replicate();
+        $target->name = 'Evening';
+        $target->save();
+        $this->post('/students', ['student_id' => $row->student_id, 'batch_id' => $target->id, 'admission_fee' => '5'])->assertSessionHasErrors('admission_fee');
+        $moved = app(\App\Services\EnrollmentService::class)->transferStudent($row->id, $target->id);
+        $this->assertSame('110.01', $moved->remaining_fee);
+        $this->assertSame(1, Enrollment::where('admission_fee', '>', 0)->count());
+        $this->get('/students/'.$row->student_id.'?admission='.$moved->id)->assertOk()->assertSee('Admission fee');
+    }
+
+    public function test_admission_payment_split_survives_reversal_discount_and_collection_reporting(): void
+    {
+        $this->post('/students', ['admission_fee' => '20'] + $this->data())->assertSessionHasNoErrors();
+        $row = Enrollment::sole();
+        $service = app(\App\Services\PaymentService::class);
+        $pay = fn ($amount, $key) => $service->pay($row->id, $amount, 'cash', str_repeat($key, 20), auth()->user());
+        $first = $pay('8', 'a');
+        $this->assertSame($first->id, $pay('8', 'a')->id);
+        $this->assertSame('8.00', $first->admission_fee_amount);
+        $second = $pay('15', 'b');
+        $this->assertSame('12.00', $second->admission_fee_amount);
+        $this->assertSame('3.00', $second->level_fee_amount);
+        $this->assertSame('110.01', $second->receipt_details['fee_summary']['payable']);
+        $this->get('/payments/'.$second->id)->assertOk()->assertSee('Admission fee paid this receipt')->assertSee('Level fee paid this receipt');
+        $service->reverse($first, auth()->user(), 'Incorrect amount received');
+        $this->assertSame(800, $row->admissionDueMinor());
+        $this->get('/fees/reports')->assertOk()->assertViewHas('net', '15.00')
+            ->assertViewHas('kpis', fn ($items) => collect($items)->firstWhere('label', 'Admission fees')['value'] === currency_format('12.00'));
+        $csv = $this->get('/fees/reports?export=csv')->assertOk()->streamedContent();
+        $this->assertStringContainsString('15.00,12.00,3.00', $csv);
+        $service->changeDiscount($row, '100', auth()->user(), 'Full level waiver', ['method' => 'cash', 'submission_key' => str_repeat('z', 20)]);
+        $this->assertSame('3.00', $row->fresh()->refunded_amount);
+        $this->assertSame('8.00', $row->fresh()->remaining_fee);
+        $this->assertSame('8.00', $pay('8', 'c')->admission_fee_amount);
+        $this->assertSame('0.00', $row->fresh()->remaining_fee);
+    }
+
+    public function test_pending_registration_can_charge_once_and_later_level_cannot_repeat_it(): void
+    {
+        $this->post('/students', ['batch_id' => null] + $this->data())->assertSessionHasNoErrors();
+        $student = User::where('email', 'admission@example.com')->sole();
+        $this->get('/students/create?student_id='.$student->id)->assertSee('name="admission_fee"', false);
+        $this->post('/students', ['student_id' => $student->id, 'batch_id' => $this->batch->id, 'admission_fee' => '20'])->assertSessionHasNoErrors();
+        $next = $this->batch->replicate();
+        $course = $this->batch->course->replicate();
+        $course->level = 'A2';
+        $course->save();
+        $next->course_id = $course->id;
+        $next->name = 'Upcoming A2';
+        $next->save();
+        $data = ['student_id' => $student->id, 'batch_id' => $next->id];
+        $this->post('/students', $data + ['admission_fee' => '20'])->assertSessionHasErrors('admission_fee');
+        $this->post('/students', $data)->assertSessionHasNoErrors();
+        $this->assertSame('0.00', Enrollment::whereBatchId($next->id)->sole()->admission_fee);
+    }
+
+    public function test_custom_schedule_adds_admission_only_to_earliest_due_date(): void
+    {
+        $this->post('/students', ['admission_fee' => '10.50', 'schedule' => [
+            ['amount' => '60', 'due_date' => today()->addMonth()->toDateString()],
+            ['amount' => '30.01', 'due_date' => today()->toDateString()],
+        ]] + $this->data())->assertSessionHasNoErrors();
+        $this->assertSame(['40.51', '60.00'], Enrollment::sole()->feeInstallments()->orderBy('due_date')->get()->pluck('amount')->all());
+    }
+
     public function test_failed_admission_leaves_no_student_or_fee_plan(): void
     {
         $this->batch->update(['max_students' => 0]);
@@ -156,6 +230,60 @@ class StudentRegistrationTest extends TestCase
             ->assertDontSee('Students &amp; Admissions', false)->assertDontSee('aria-label="Students and admissions"', false);
     }
 
+    public function test_edit_admission_preserves_total_and_rejects_stale_or_mismatched_submissions(): void
+    {
+        $this->post('/students', $this->data())->assertSessionHasNoErrors();
+        $row = Enrollment::sole();
+        $other = User::factory()->create(['role' => 'student']);
+        $target = route('enrollments.update-admission', [$row->student_id, $row]);
+        $profile = route('students.show', ['student' => $row->student_id, 'admission' => $row->id]);
+        $this->get('/students')->assertOk()->assertSee('Edit Student')->assertDontSee('Edit Admission');
+        $this->get($profile)->assertOk()->assertSee('Edit Admission');
+        $html = $this->get($profile.'&edit_admission=1')->assertOk()->assertSee('Save date and installments')
+            ->assertSee('Edit discount')->assertSee($target, false)->getContent();
+        $this->assertSame(1, preg_match('/name="edit_key" value="([a-f0-9]{64})"/', $html, $key));
+        $items = $row->feeInstallments()->orderBy('id')->get();
+        $data = ['edit_key' => $key[1], 'admission_date' => today()->subDay()->toDateString(),
+            'edit_reason' => 'Correct original registration date', 'schedule' => []];
+        foreach ($items as $i => $item) {
+            $data['schedule'][$item->id] = ['amount' => ['20.00', '30.00', '40.02'][$i], 'due_date' => today()->addWeeks($i + 1)->toDateString()];
+        }
+        $this->patch(route('enrollments.update-admission', [$other, $row]), $data)->assertNotFound();
+        $this->patch($target, $data)->assertSessionHasErrors('schedule');
+        $this->assertTrue($row->fresh()->enrollment_date->isToday());
+        $data['schedule'][$items->last()->id]['amount'] = '40.01';
+        $this->patch($target, $data)->assertSessionHasNoErrors()->assertRedirect($profile);
+        $this->assertTrue($row->fresh()->enrollment_date->isYesterday());
+        $this->assertSame('40.01', $items->last()->fresh()->amount);
+        $this->assertTrue($items->first()->fresh()->due_date->isSameDay(today()->addWeek()));
+        $this->assertSame('90.01', $row->fresh()->remaining_fee);
+        $this->patch($target, $data)->assertSessionHasErrors('admission');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'enrollment.edited', 'reason' => $data['edit_reason']]);
+        $this->actingAs($row->student)->patch($target, $data)->assertForbidden();
+    }
+
+    public function test_payment_locks_date_and_allocated_installment_but_allows_unpaid_due_date_change(): void
+    {
+        $this->post('/students', $this->data())->assertSessionHasNoErrors();
+        $row = Enrollment::sole();
+        $ledger = app(\App\Services\PaymentService::class);
+        $receipt = $ledger->pay($row->id, '5.00', 'cash', (string) \Illuminate\Support\Str::uuid(), auth()->user());
+        $state = app(\App\Services\AdmissionEditService::class)->state($row);
+        $target = route('enrollments.update-admission', [$row->student_id, $row]);
+        $data = ['edit_key' => $state['key'], 'edit_reason' => 'Move the next due date',
+            'admission_date' => today()->subDay()->toDateString()];
+        foreach ($state['schedule'] as $id => $item) {
+            $data['schedule'][$id] = ['due_date' => today()->addMonths(3)->toDateString(), 'amount' => $item['amount']];
+        }
+        $this->patch($target, $data)->assertSessionHasErrors('admission_date');
+        $data['admission_date'] = $state['date'];
+        $this->patch($target, $data)->assertSessionHasErrors('schedule');
+        unset($data['schedule'][$receipt->allocations()->sole()->fee_installment_id]);
+        $this->patch($target, $data)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame($receipt->receipt_details, $receipt->fresh()->receipt_details);
+        $ledger->assertReconciled($row->fresh());
+    }
+
     public function test_staff_need_admissions_access_for_details_and_edit_access_for_actions(): void
     {
         $this->post('/students', $this->data())->assertSessionHasNoErrors();
@@ -168,7 +296,8 @@ class StudentRegistrationTest extends TestCase
         $this->actingAs($staff)->get($profile)->assertOk()->assertDontSee('Fee agreement');
         $this->get($url)->assertForbidden();
         $grant('enrollments');
-        $this->get($url)->assertOk()->assertSee('Fee agreement')->assertDontSee('Edit discount')->assertDontSee('Withdraw enrollment');
+        $this->get($url)->assertOk()->assertSee('Fee agreement')->assertDontSee('Edit discount')->assertDontSee('Withdraw enrollment')->assertDontSee('Edit Admission');
+        $this->patch(route('enrollments.update-admission', [$row->student_id, $row]))->assertForbidden();
     }
 
     public function test_missing_profile_fields_are_editable_validated_and_saved_with_admission(): void

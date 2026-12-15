@@ -177,7 +177,7 @@ class AdminTeacherNextClassTest extends TestCase
         $this->assertNull($this->rowFor($other));
     }
 
-    public function test_admin_dashboard_shows_teacher_cards(): void
+    public function test_admin_dashboard_omits_teacher_cards(): void
     {
         $this->slot($this->batch, 'wed', '16:00', '17:30');
         $idle = User::factory()->create(['name' => 'Sara Khan', 'role' => 'teacher', 'is_active' => true]);
@@ -185,12 +185,10 @@ class AdminTeacherNextClassTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
 
         $this->actingAs($admin)->get('/admin/dashboard')->assertOk()
-            ->assertSee("Teachers' next classes", false)
-            ->assertSee('Ali Raza')
-            ->assertSee('Batch B-12')
-            ->assertSee('in 45 min')
-            ->assertSee('Sara Khan')
-            ->assertSee('No class in next 7 days');
+            ->assertDontSee("Teachers' next classes", false)
+            ->assertDontSee('teacher-next-heading')
+            ->assertViewMissing('teacherNextClasses')
+            ->assertSee('Recent admissions');
     }
 
     public function test_teacher_cannot_open_admin_dashboard(): void

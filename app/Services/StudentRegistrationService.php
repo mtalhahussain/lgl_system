@@ -31,6 +31,7 @@ class StudentRegistrationService
             'password' => 'nullable|required_with:password_confirmation|string|min:8|confirmed',
             'is_active' => 'sometimes|boolean',
             'batch_id' => ($existing ? 'required' : 'nullable').'|exists:batches,id',
+            'admission_fee' => 'nullable|decimal:0,2|min:0|max:99999999.99',
             'discount_amount' => 'nullable|decimal:0,2|min:0|max:99999999.99',
             'discount_percentage' => 'prohibited',
             'installments' => 'nullable|integer|min:1|max:12',
@@ -65,6 +66,10 @@ class StudentRegistrationService
     public function register(array $data, ?Lead $lead = null): User
     {
         return DB::transaction(function () use ($data, $lead) {
+            $admission = Money::minor((string) ($data['admission_fee'] ?? '0'));
+            if ($admission && empty($data['batch_id'])) {
+                throw ValidationException::withMessages(['admission_fee' => 'Choose a batch to charge an admission fee.']);
+            }
             if (! empty($data['batch_id']) && isset($data['is_active']) && ! $data['is_active']) {
                 throw ValidationException::withMessages(['is_active' => 'Activate the student account before admitting them to a batch.']);
             }
@@ -98,7 +103,7 @@ class StudentRegistrationService
             if (! empty($data['batch_id'])) {
                 try {
                     $enrollment = app(EnrollmentService::class)->enrollStudent($student->id, $data['batch_id'], 0, $data['installments'] ?? 1,
-                        $data['schedule'] ?? null, Money::minor((string) ($data['discount_amount'] ?? '0')));
+                        $data['schedule'] ?? null, Money::minor((string) ($data['discount_amount'] ?? '0')), admissionMinor: $admission);
                     app(EnrollmentService::class)->notifyEnrollment($enrollment);
                 } catch (\InvalidArgumentException $exception) {
                     $field = str_contains($exception->getMessage(), 'Discount amount') ? 'discount_amount' : 'batch_id';

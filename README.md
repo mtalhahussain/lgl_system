@@ -1,5 +1,7 @@
 # LGL institute management
 
+Students / Create supports an optional one-time admission fee on the first batch admission. A profile without a batch remains eligible. Zero waives the fee and existing admissions default to zero. Discounts and custom amounts apply to the level only. The earliest installment includes the admission fee, and payments settle that fee first. Receipts and collection reports separate both amounts. Transfers keep the same agreement. Package pricing and teacher payroll are unchanged.
+
 Hikvision DS-K1T320EFWX on ISUP 5.0 works through the owner-deployed .NET HikvisionIsupServer (github.com/mmisobuj/HikvisionIsupServer): set its `Attendance:Hrms:WebhookUrl` to the machine's Full push URL from Attendance Machine, and the existing hook records the punch. That server has no user-management API, so people are added on the terminal (or by the LAN bridge PC) with the portal's Employee No.; faces/fingerprints are enrolled on the terminal. See docs/PROJECT.md.
 
 Payment receipts show course name with its level, e.g. German (A1), on screen and print. New payments save the level in the receipt snapshot; older receipts use the linked course's current level.
@@ -22,7 +24,9 @@ Fee Payment Receipt fits blank upload margins and displays the logo up to 240px 
 
 All application JavaScript, including retained legacy screens and Select2 enhancement, is compiled through Vite. Blade supplies escaped data attributes and page-module markers; it contains no executable inline scripts or event handlers. Existing Bootstrap/Chart.js and local jQuery/Select2 vendor script dependencies retain their loading paths. Upload changed views plus the complete public/build directory together and clear compiled views after deployment.
 
-Admin dashboard omits the Batch reminders panel; teacher availability remains. Batch Add class day and date bounds initialize from the compiled Vite bundle; deploy the updated batch form and complete public/build together.
+Add Batch allows Not assigned. Save the weekly schedule now and assign a teacher through Edit to generate dated classes. In Batches > Actions, Cancel batch preserves history. Delete batch permanently removes an unused batch, its weekly schedule and unused scheduled classes after confirmation, including after cancellation. A teacher may be assigned. Any enrollment history, class activity or linked academic or payroll records prevent deletion. Apply migration 2026_12_16_000001_allow_unassigned_batches before using the optional Teacher field.
+
+Admin dashboard hides Batch reminders and Teachers' next classes. Batch Add class day and date bounds initialize from the compiled Vite bundle; deploy the updated batch form and complete public/build together.
 
 Course create/edit asks only for catalogue details, default fee and duration in weeks; sessions per week and session duration are no longer editable or displayed on active course pages. Historical columns/values remain for compatibility; new rows use existing database defaults. Batch weekly days/times and class generation remain unchanged.
 
@@ -111,11 +115,15 @@ Teacher create/edit uses searchable Select2 dropdowns for qualification, German-
 
 Across portal modules, Teacher, Course, Student, Batch and Enrollment selectors (including report/list filters) use searchable Select2, as do long choice lists. Small fixed choices, Rows per page and date/time controls stay native. Select2, jQuery and Bootstrap theme assets are served locally; no runtime CDN is needed for these dropdowns. Run `node scripts/verify-search-selects.mjs` for isolated browser checks.
 
+When a student changes timings or teachers, use Students > Actions > Transfer batch on the active admission before withdrawing. Choose another open batch of the same course with a free seat, check the teacher and schedule, then enter the effective date and reason. The previous batch must have no attendance recorded for that student on or after this date. Existing payments, receipts, discount and installments carry over. For an already withdrawn admission, use Transfer batch beside the withdrawal notice. Choose a date on or after withdrawal. If no batch qualifies, create a batch at the same level in Batches.
+
+Students > Actions > Edit Student changes personal information. Use View, select an active individual admission and choose Edit Admission. Save the admission date and existing unpaid installment dates or amounts together with a reason. Keep the editable total unchanged. Payment, transfer or academic history locks the admission date. Paid or allocated rows stay locked. Batch correction and discount have separate save buttons.
+
 For an unpaid mistaken admission, open Students, select the admission by batch and use Correct batch. Admin can choose another available batch of the same course and provide a reason before academic records exist. The original stays linked in history; fees, installments and admission date are preserved. Package admissions and any payment history require a separate reviewed process.
 
 Admin uses one Students screen and one Student admission form for new/existing students. The Students table includes each enrollment's level/batch, fixed discount and outstanding fee, with batch and outstanding links to the selected admission on the student profile. The Actions menu lists each admission by batch and ID. The profile includes fee agreement, discount, installments, payments, corrections, transfers and withdrawals where available. The Multi-level package button is hidden (U20). There is no separate admissions tab. Existing admission URLs remain compatible and records are preserved. The shared form defines batch/fee fields once, fixed currency discount and equal/custom installments. Leads has a shareable public inquiry link (/apply): submissions become New leads only; Admin contacts them, qualifies and converts to a student, or rejects with a reason. No second applicant-completion step is required. Meta is removed from visible source filters; historical rows remain.
 
-For per-student teacher pay, select Per student per month on teacher create/edit and enter Amount per student per month. This teacher's rate applies to students in every assigned batch each month, independent of the course amount. Existing teachers without a positive rate need it configured before new batch dues can be generated; previously generated dues and payouts keep their saved amounts.
+For per-student teacher pay, select Per student per month on teacher create/edit and enter Amount per student per month. The current payout uses the teacher's rate once per completed batch for students who stayed through completion, independent of the course amount. Existing teachers without a positive rate need it configured before new batch dues can be generated; previously generated dues and payouts keep their saved amounts.
 
 Enrollment, class-session, profile, fee-ledger and enrollment/dues report tables show course levels beside course or batch names.
 

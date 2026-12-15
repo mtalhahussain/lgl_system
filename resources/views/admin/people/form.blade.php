@@ -129,7 +129,7 @@
                     <select class="form-select" id="batch_id" name="batch_id" @required(isset($selectedStudent))>
                         <option value="">No batch yet — register only (admission pending)</option>
                         @foreach($batches as $batch)
-                            <option value="{{ $batch->id }}" @selected(old('batch_id', request('batch_id')) == $batch->id)>{{ $batch->name }} — {{ $batch->course->name }} ({{ $batch->course->level }}) · {{ currency_format($batch->course->total_fee) }} · {{ ucfirst($batch->status) }}</option>
+                            <option data-level-fee="{{ \App\Support\Money::minor($batch->course->total_fee) }}" value="{{ $batch->id }}" @selected(old('batch_id', request('batch_id')) == $batch->id)>{{ $batch->name }} — {{ $batch->course->name }} ({{ $batch->course->level }}) · {{ currency_format($batch->course->total_fee) }} · {{ ucfirst($batch->status) }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -142,7 +142,17 @@
                 <div class="col-md-6">
                     <label class="form-label" for="discount_amount">Discount amount ({{ setting('currency_code', 'PKR') }})</label>
                     <input class="form-control" id="discount_amount" name="discount_amount" type="number" min="0" max="99999999.99" step="0.01" value="{{ old('discount_amount', 0) }}">
+                    <div class="form-text">Discount applies to the level fee only.</div>
                 </div>
+                @if(!isset($selectedStudent) || !$selectedStudent->enrollments()->exists())
+                    <div class="col-md-6">
+                        <label class="form-label" for="admission_fee">Admission fee ({{ setting('currency_code', 'PKR') }})</label>
+                        <input class="form-control" id="admission_fee" name="admission_fee" type="number" min="0" max="99999999.99" step="0.01" value="{{ old('admission_fee', 0) }}">
+                        <div class="form-text">One time only, added to the first installment. Leave at 0 to waive.</div>
+                        @error('admission_fee')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                    </div>
+                @endif
+                <output class="col-12 fw-semibold" data-fee-preview="{{ setting('currency_code', 'PKR') }}" hidden></output>
             </div>
             @include('partials.admission-schedule')
         </div>

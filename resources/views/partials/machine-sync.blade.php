@@ -10,7 +10,7 @@
     $canSync = $person && $person->is_active && in_array($person->role, $eligibleRoles, true) && $devices->isNotEmpty();
 @endphp
 @if($biometricReady && $person && in_array($person->role, $eligibleRoles, true))
-<div class="panel form-section mb-4">
+<div class="panel form-section {{ ($studentProfile ?? false) ? 'tw:mt-5' : 'mb-4' }}">
     <h2 class="form-section-title">Attendance machine</h2>
     <p class="mb-2">Machine Employee No.: <strong>{{ $confirmedNumber ?: 'Not confirmed' }}</strong></p>
     @if(! $confirmedNumber)<p class="form-text">The same Employee No. is sent to the machine and appears here after the bridge confirms success. A waiting sync does not mean the machine user has been created.</p>@endif

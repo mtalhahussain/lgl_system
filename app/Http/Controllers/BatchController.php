@@ -68,7 +68,12 @@ class BatchController extends Controller
         $filters = [['name' => 'course_id', 'label' => 'Level', 'options' => $courses], ['name' => 'teacher_id', 'label' => 'Teacher', 'options' => $teachers],
             ['name' => 'status', 'label' => 'Status', 'options' => $statuses], ['name' => 'platform', 'label' => 'Platform', 'options' => ['in_person' => 'In person', 'online' => 'Online']]];
 
-        return view('admin.batches.index', ['batches' => $list->paginate(), 'kpis' => $kpis, 'filters' => $filters, 'platforms' => $platforms]);
+        $batches = $list->paginate();
+        $candidates = $batches->getCollection()->modelKeys();
+        $deletable = $candidates && can_route('batches.delete-unused')
+            ? Batch::deletable()->whereKey($candidates)->pluck('id')->all() : [];
+
+        return view('admin.batches.index', ['batches' => $batches, 'deletable' => $deletable, 'kpis' => $kpis, 'filters' => $filters, 'platforms' => $platforms]);
     }
 
     public function create()
@@ -90,6 +95,10 @@ class BatchController extends Controller
 
             return app(BatchSessionScheduler::class)->generate($batch, auth()->id());
         });
+
+        if (empty($data['teacher_id'])) {
+            return redirect()->route('batches.index')->with('success', 'Batch created. Assign a teacher to schedule classes.');
+        }
 
         return redirect()->route('batches.index')->with('success', "Batch created successfully. {$created} regular classes scheduled automatically.");
     }
@@ -129,6 +138,9 @@ class BatchController extends Controller
             if ($data['max_students'] < $batch->activeEnrollments()->count()) {
                 throw ValidationException::withMessages(['max_students' => 'Capacity cannot be lower than active enrollment count.']);
             }
+            if ($batch->teacher_id && array_key_exists('teacher_id', $data) && $data['teacher_id'] === null) {
+                throw ValidationException::withMessages(['teacher_id' => 'Choose a replacement teacher for an assigned batch.']);
+            }
             $before = $batch->only(['teacher_id', 'max_students', 'status']);
             $batch->update($data);
             $this->saveSchedule($batch, $schedule);
@@ -148,7 +160,7 @@ class BatchController extends Controller
         $data = $request->validate([
             'name' => 'exclude',
             'course_id' => ['required', Rule::exists('courses', 'id')->where('is_active', true)],
-            'teacher_id' => ['required', Rule::exists('users', 'id')->where('role', 'teacher')->where('is_active', true)],
+            'teacher_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('role', 'teacher')->where('is_active', true)],
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
             'max_students' => 'required|integer|min:1|max:500',
@@ -212,6 +224,23 @@ class BatchController extends Controller
         foreach ($schedule as $row) {
             $batch->schedules()->create($row);
         }
+    }
+
+    public function deleteUnused(Batch $batch)
+    {
+        DB::transaction(function () use ($batch) {
+            $locked = Batch::lockForUpdate()->findOrFail($batch->id);
+            $planned = $locked->classSessions()->lockForUpdate()->pluck('id');
+            if (! Batch::deletable()->whereKey($locked->id)->exists()) {
+                throw ValidationException::withMessages(['batch' => 'Only batches without enrollment, class activity or other linked history can be deleted. Use Cancel batch to preserve history.']);
+            }
+            AuditLog::create(['actor_id' => auth()->id(), 'action' => 'batch.deleted',
+                'subject_type' => 'batch', 'subject_id' => $locked->id,
+                'changes' => $locked->only(['name', 'course_id', 'teacher_id', 'status']) + ['scheduled_classes' => $planned->count()]]);
+            $locked->delete();
+        }, 3);
+
+        return redirect()->route('batches.index')->with('success', 'Unused batch deleted.');
     }
 
     public function destroy(Batch $batch)

@@ -56,6 +56,70 @@ class BatchAndSessionTest extends TestCase
         $this->assertSame('completed', $batch->fresh()->status);
     }
 
+    public function test_empty_unassigned_batch_can_be_deleted_even_after_cancellation(): void
+    {
+        $this->get('/batches/create')->assertOk()->assertSee('Not assigned');
+        $this->post('/batches', ['teacher_id' => null] + $this->batchData())->assertSessionHasNoErrors();
+        $batch = Batch::sole();
+        $this->assertNull($batch->teacher_id);
+        $this->assertSame(1, $batch->schedules()->count());
+        $this->assertFalse($batch->classSessions()->exists());
+        $url = route('batches.delete-unused', $batch);
+        $this->get('/batches')->assertOk()->assertSee('Cancel batch')->assertSee('Delete batch')->assertSee($url, false);
+        $this->delete(route('batches.destroy', $batch))->assertRedirect('/batches');
+        $this->assertSame('cancelled', $batch->fresh()->status);
+        $this->get('/batches')->assertOk()->assertSee($url, false);
+        $this->delete($url)->assertRedirect('/batches')->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('batches', ['id' => $batch->id]);
+        $this->assertDatabaseMissing('batch_schedules', ['batch_id' => $batch->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'batch.deleted', 'subject_id' => $batch->id]);
+    }
+
+    public function test_delete_rechecks_and_preserves_enrollment_history(): void
+    {
+        $this->post('/batches', ['teacher_id' => null] + $this->batchData())->assertSessionHasNoErrors();
+        $batch = Batch::sole();
+        $url = route('batches.delete-unused', $batch);
+        $student = User::factory()->create(['role' => 'student', 'is_active' => true]);
+        $row = app(\App\Services\EnrollmentService::class)->enrollStudent($student->id, $batch->id);
+        $row->update(['status' => 'dropped']);
+        $this->get('/batches')->assertOk()->assertDontSee($url, false);
+        $this->deleteJson($url)->assertUnprocessable();
+        $this->assertDatabaseHas('enrollments', ['id' => $row->id]);
+        $this->put('/batches/'.$batch->id, $this->batchData())->assertSessionHasNoErrors();
+        $this->assertTrue($batch->classSessions()->exists());
+        $this->deleteJson($url)->assertUnprocessable();
+        $this->actingAs($this->teacher)->delete($url)->assertForbidden();
+    }
+
+    public function test_assigned_batch_with_only_scheduled_classes_can_be_deleted(): void
+    {
+        $this->post('/batches', $this->batchData())->assertSessionHasNoErrors();
+        $batch = Batch::sole();
+        $this->assertSame($this->teacher->id, $batch->teacher_id);
+        $this->assertTrue($batch->classSessions()->exists());
+        $url = route('batches.delete-unused', $batch);
+        $this->get('/batches')->assertOk()->assertSee('Cancel batch')->assertSee($url, false);
+        $this->delete($url)->assertSessionHasNoErrors()->assertRedirect('/batches');
+        $this->assertDatabaseMissing('batches', ['id' => $batch->id]);
+        $this->assertDatabaseMissing('class_sessions', ['batch_id' => $batch->id]);
+        $this->assertDatabaseMissing('batch_schedules', ['batch_id' => $batch->id]);
+        $this->assertDatabaseHas('users', ['id' => $this->teacher->id]);
+    }
+
+    public function test_class_activity_blocks_delete_even_without_students(): void
+    {
+        $this->post('/batches', $this->batchData())->assertSessionHasNoErrors();
+        $batch = Batch::sole();
+        $url = route('batches.delete-unused', $batch);
+        $this->get('/batches')->assertSee($url, false);
+        $session = $batch->classSessions()->firstOrFail();
+        $session->update(['teaching_started_at' => now()]);
+        $this->deleteJson($url)->assertUnprocessable();
+        $this->get('/batches')->assertDontSee($url, false);
+        $this->assertDatabaseHas('class_sessions', ['id' => $session->id]);
+    }
+
     public function test_batch_dates_are_required_and_end_cannot_precede_start(): void
     {
         $data = array_replace($this->batchData(), ['start_date' => '2026-11-10', 'end_date' => '2026-11-10']);

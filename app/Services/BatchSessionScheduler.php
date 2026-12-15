@@ -16,7 +16,7 @@ class BatchSessionScheduler
         return DB::transaction(function () use ($batch, $actorId) {
             $batch = Batch::lockForUpdate()->findOrFail($batch->id);
             $batch->load('schedules');
-            if ($batch->schedules->isEmpty() || ! in_array($batch->status, ['upcoming', 'ongoing'], true)) {
+            if (! $batch->teacher_id || $batch->schedules->isEmpty() || ! in_array($batch->status, ['upcoming', 'ongoing'], true)) {
                 return 0;
             }
             if (! $batch->end_date) {

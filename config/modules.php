@@ -30,7 +30,7 @@ return [
         'enrollments' => ['label' => 'Admissions', 'icon' => 'fa-user-plus', 'actions' => [
             'view' => ['enrollments.index', 'enrollments.show', 'enrollments.details', 'enrollment-packages.show'],
             'create' => ['enrollments.create', 'enrollments.store', 'enrollment-packages.create', 'enrollment-packages.store'],
-            'edit' => ['enrollments.transfer', 'enrollments.correct-batch', 'enrollments.withdraw', 'enrollments.discount'],
+            'edit' => ['enrollments.update-admission', 'enrollments.transfer', 'enrollments.correct-batch', 'enrollments.withdraw', 'enrollments.discount'],
         ]],
         'teachers' => ['label' => 'Teachers', 'icon' => 'fa-chalkboard-teacher', 'actions' => [
             'view' => ['teachers.index', 'teachers.show'],
@@ -48,7 +48,7 @@ return [
             'view' => ['batches.index', 'batches.show'],
             'create' => ['batches.create', 'batches.store'],
             'edit' => ['batches.edit', 'batches.update'],
-            'delete' => ['batches.destroy'],
+            'delete' => ['batches.destroy', 'batches.delete-unused'],
         ]],
         'class_sessions' => ['label' => 'Class Sessions', 'icon' => 'fa-calendar-alt', 'actions' => [
             'view' => ['class-sessions.index', 'class-sessions.show'],

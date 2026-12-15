@@ -249,7 +249,7 @@ class ClassSessionController extends Controller
 
         $classSession->load(['batch.course:id,name,level', 'batch.teacher:id,name', 'attendances.student:id,name', 'makeupClasses', 'makeupFor', 'teachingRecorder:id,name']);
 
-        $teacherPunches = \App\Models\BiometricPunch::where('user_id', $classSession->batch->teacher_id)
+        $teacherPunches = \App\Models\BiometricPunch::where('user_id', $classSession->batch->teacher_id)->whereNotNull('user_id')
             ->where('result', 'teacher')->whereDate('punched_at', $classSession->session_date->toDateString())
             ->orderBy('punched_at')->get(['punched_at']);
 

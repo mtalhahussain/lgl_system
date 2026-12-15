@@ -120,6 +120,33 @@ class Batch extends Model
     }
 
     // Scopes
+    public function scopeDeletable($query)
+    {
+        // Planned classes alone are disposable. Preserve teaching, attendance and linked records.
+        $query->whereDoesntHave('classSessions', function ($sessions) {
+            $sessions->where('status', '!=', 'scheduled')
+                ->orWhereHas('attendances')->orWhereHas('makeupClasses')
+                ->orWhere('biometric_active', true)
+                ->orWhereExists(fn ($punch) => $punch->selectRaw('1')->from('biometric_punches')
+                    ->whereColumn('biometric_punches.class_session_id', 'class_sessions.id'));
+            foreach (['teaching_status', 'teaching_started_at', 'teaching_recorded_at', 'teaching_recorded_by',
+                'teaching_reason', 'makeup_for_id', 'biometric_start_time', 'biometric_end_time',
+                'recording_link', 'materials', 'homework', 'description'] as $field) {
+                $sessions->orWhereNotNull($field);
+            }
+        });
+
+        // Include inactive and legacy records, even where older foreign keys cascade.
+        foreach (['enrollments', 'batch_exams', 'exams', 'certificates',
+            'teacher_dues', 'teacher_earnings', 'batch_teacher_earnings'] as $table) {
+            $query->whereNotExists(fn ($linked) => $linked->selectRaw('1')->from($table)
+                ->whereColumn($table.'.batch_id', 'batches.id'));
+        }
+
+        return $query->whereNotExists(fn ($linked) => $linked->selectRaw('1')->from('enrollments')
+            ->whereColumn('enrollments.transferred_to_batch_id', 'batches.id'));
+    }
+
     public function scopeActive($query)
     {
         return $query->where('status', 'ongoing');

@@ -128,7 +128,8 @@ class AttendanceService
                 $query->where('student_id', $studentId)->whereColumn('enrollment_date', '<=', 'class_sessions.session_date')
                     ->where(function ($query) {
                         $query->whereIn('status', ['active', 'completed'])
-                            ->orWhere(fn ($query) => $query->where('status', 'transferred')->whereColumn('transfer_date', '>=', 'class_sessions.session_date'))
+                            ->orWhere(fn ($query) => $query->where('status', 'transferred')->whereColumn('transfer_date', '>', 'class_sessions.session_date')
+                                ->where(fn ($cutoff) => $cutoff->whereNull('dropout_date')->orWhereColumn('dropout_date', '>=', 'class_sessions.session_date')))
                             ->orWhere(fn ($query) => $query->where('status', 'dropped')->whereColumn('dropout_date', '>=', 'class_sessions.session_date'));
                     });
             })->count();
@@ -235,7 +236,7 @@ class AttendanceService
                 'id' => $batch->id,
                 'name' => $batch->name,
                 'course' => $batch->course->name.' - '.$batch->course->level,
-                'teacher' => $batch->teacher->name,
+                'teacher' => $batch->teacher?->name ?? 'Not assigned',
             ],
             'overall_stats' => $overallStats,
             'student_stats' => array_values($studentStats),

@@ -44,6 +44,11 @@ class PaymentService
                 }
                 $this->assertReconciled($enrollment);
                 $installments = $enrollment->feeInstallments()->orderBy('due_date')->orderBy('id')->lockForUpdate()->get();
+                $admissionDue = $enrollment->admissionDueMinor();
+                if ($admissionDue > 0 && $installmentId !== null && $installmentId !== $installments->first()?->id) {
+                    throw ValidationException::withMessages(['amount' => 'Pay the admission fee on the first installment before selecting a later one.']);
+                }
+                $admissionPaid = min($minor, $admissionDue);
                 if ($installmentId !== null) {
                     $installments = $installments->where('id', $installmentId);
                 }
@@ -70,6 +75,7 @@ class PaymentService
                     }
                 }
                 $payment = Payment::create(['enrollment_id' => $enrollment->id, 'amount' => Money::decimal($minor),
+                    'admission_fee_amount' => Money::decimal($admissionPaid),
                     'method' => $method, 'reference' => $reference, 'paid_at' => now(), 'received_by' => $actor->id,
                     'receipt_number' => 'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
                     'receipt_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
@@ -77,8 +83,9 @@ class PaymentService
                         'course_level' => $enrollment->batch->course->level,
                         'remaining_dues' => ['balance' => Money::decimal($balance), 'installments' => $pending],
                         'fee_summary' => ['total_fee' => $enrollment->total_fee,
+                            ...(Money::minor($enrollment->admission_fee) ? ['admission_fee' => $enrollment->admission_fee] : []),
                             'discount' => $enrollment->discount_amount,
-                            'payable' => Money::decimal(Money::minor($enrollment->total_fee) - Money::minor($enrollment->discount_amount)),
+                            'payable' => Money::decimal($enrollment->payableMinor()),
                             'paid' => Money::decimal(Money::minor($enrollment->net_paid) + $minor),
                             'outstanding' => Money::decimal($balance)],
                         'institute_name' => institute_name(), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
@@ -214,17 +221,20 @@ class PaymentService
                 throw ValidationException::withMessages([$discountField => 'The discount is unchanged.']);
             }
             $kept = Money::minor($enrollment->paid_amount) - Money::minor($enrollment->refunded_amount ?? '0');
-            $refundMinor = max(0, $kept - ($gross - $newDiscount));
+            // Only level payments are refundable, even after an earlier admission receipt was reversed.
+            $admissionDue = $enrollment->admissionDueMinor();
+            $levelKept = $kept - (Money::minor($enrollment->admission_fee) - $admissionDue);
+            $refundMinor = max(0, $levelKept - ($gross - $newDiscount));
             if ($refundMinor > 0 && empty($refund['method'])) {
                 // Highest % whose rounded discount still leaves the net at or above what the student has paid.
-                $maxBasisPoints = intdiv(($gross - $kept) * 10000, max(1, $gross));
-                while ($maxBasisPoints > 0 && intdiv($gross * $maxBasisPoints + 5000, 10000) > $gross - $kept) {
+                $maxBasisPoints = intdiv(($gross - $levelKept) * 10000, max(1, $gross));
+                while ($maxBasisPoints > 0 && intdiv($gross * $maxBasisPoints + 5000, 10000) > $gross - $levelKept) {
                     $maxBasisPoints--;
                 }
                 $max = rtrim(rtrim(intdiv($maxBasisPoints, 100).'.'.str_pad((string) ($maxBasisPoints % 100), 2, '0', STR_PAD_LEFT), '0'), '.');
                 throw ValidationException::withMessages(['refund_method' => 'This student has already paid '.currency_format(Money::decimal($kept))
                     .'. This discount needs a refund of '.currency_format(Money::decimal($refundMinor)).': choose how it was refunded, or keep the discount at '
-                    .($fixedDiscountMinor === null ? $max.'%' : currency_format(Money::decimal(max(0, $gross - $kept)))).' or less.']);
+                    .($fixedDiscountMinor === null ? $max.'%' : currency_format(Money::decimal(max(0, $gross - $levelKept)))).' or less.']);
             }
             if ($refundMinor > 0 && (! array_key_exists($refund['method'], self::REFUND_METHODS)
                 || ! preg_match('/^[A-Za-z0-9_-]{16,64}$/D', (string) ($refund['submission_key'] ?? '')))) {
@@ -240,7 +250,8 @@ class PaymentService
             if ($newDiscount > $oldDiscount) {
                 $remaining = $newDiscount - $oldDiscount;
                 foreach ($installments as $installment) {
-                    $cut = min($remaining, Money::minor($installment->outstanding_amount));
+                    $reserved = $installment->is($installments->last()) ? $admissionDue : 0;
+                    $cut = min($remaining, Money::minor($installment->outstanding_amount) - $reserved);
                     if ($cut > 0) {
                         $adjust($installment, -$cut);
                         $remaining -= $cut;
@@ -293,7 +304,7 @@ class PaymentService
         $paid = $payments->sum(fn ($payment) => Money::minor($payment->amount));
         $invalidPayment = $payments->contains(fn ($payment) => $payment->allocations->sum(fn ($row) => Money::minor($row->amount)) !== Money::minor($payment->amount));
         $scheduled = $enrollment->feeInstallments()->pluck('amount')->sum(fn ($value) => Money::minor($value));
-        $net = Money::minor($enrollment->total_fee) - Money::minor($enrollment->discount_amount);
+        $net = $enrollment->payableMinor();
         // Refunds leave paid installments intact, so the schedule covers the net fee plus refunded amounts.
         $refunded = $enrollment->refunds()->pluck('amount')->sum(fn ($value) => Money::minor($value));
         $allocated = 0;

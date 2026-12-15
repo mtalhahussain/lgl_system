@@ -42,7 +42,7 @@
         </div>
     </div>
     <div class="profile-actions d-print-none">
-        @if(can_route($kind.'.edit'))<a class="btn btn-primary" href="{{ route($kind.'.edit', $person) }}"><i class="fas fa-pen me-1" aria-hidden="true"></i>Edit</a>@endif
+        @if(can_route($kind.'.edit'))<a class="btn btn-primary" href="{{ route($kind.'.edit', $person) }}"><i class="fas fa-pen me-1" aria-hidden="true"></i>{{ $isTeacherProfile ? 'Edit' : 'Edit Student' }}</a>@endif
         @if($isTeacherProfile && $isAdmin)
             <a class="btn btn-outline-primary" href="{{ route('payroll.index', ['teacher_id' => $person->id]) }}"><i class="fas fa-hand-holding-usd me-1" aria-hidden="true"></i>Payroll</a>
         @elseif(! $isTeacherProfile)
@@ -172,7 +172,7 @@
                             <td>@if(can_route('enrollments.show'))<a class="cell-main" href="{{ \App\Support\EnrollmentLink::detail($row) }}#admission-details">{{ $row->batch?->name }}</a>@else<span class="cell-main">{{ $row->batch?->name }}</span>@endif<span class="cell-sub">{{ $row->batch?->course?->name }}@if($row->batch?->course?->level) ({{ $row->batch?->course?->level }})@endif</span></td>
                             <td>{{ $row->enrollment_date?->format('d M Y') }}</td>
                             <td class="num"><strong>{{ currency_format($row->discount_amount) }}</strong></td>
-                            <td class="num">{{ currency_format(\App\Support\Money::decimal(max(0, \App\Support\Money::minor($row->total_fee) - \App\Support\Money::minor($row->discount_amount)))) }}<span class="cell-sub">of {{ currency_format($row->total_fee) }}</span></td>
+                            <td class="num">{{ currency_format(\App\Support\Money::decimal(max(0, $row->payableMinor()))) }}<span class="cell-sub">@if($row->admission_fee > 0)Includes {{ currency_format($row->admission_fee) }} admission fee@else of {{ currency_format($row->total_fee) }}@endif</span></td>
                             <td class="num">{{ currency_format($row->remaining_fee) }}</td>
                             <td><x-list.status :value="$row->status" :label="$row->status === 'dropped' ? 'withdrawn' : null" /></td>
                         </tr>
@@ -192,9 +192,13 @@
     </div>
 </div>
 @if($details ?? null)
-    @php $selected = $details['enrollment']; @endphp
+    @php
+        $selected = $details['enrollment'];
+        $canEditAdmission = $selected->status === 'active' && ! $selected->enrollment_package_id && can_route('enrollments.update-admission');
+        $editingAdmission = $canEditAdmission && request()->boolean('edit_admission');
+    @endphp
     <section id="admission-details" aria-labelledby="admission-heading">
-        <div class="panel mb-3">
+        <div class="panel">
             <div class="panel-heading">
                 <h2 id="admission-heading">{{ $person->name }} &middot; {{ $selected->batch->name }} &middot; {{ $selected->batch->course->name }} ({{ $selected->batch->course->level }})</h2>
                 <x-list.status :value="$selected->status" :label="$selected->status === 'dropped' ? 'withdrawn' : null" />
@@ -203,11 +207,18 @@
                 Admission #{{ $selected->id }} &middot; {{ $selected->enrollment_date?->format('d M Y') }}
                 @if(can_route('batches.show'))<a class="ms-2" href="{{ route('batches.show', $selected->batch) }}">View batch</a>@endif
                 @if(can_route('fees.student'))<a class="ms-2" href="{{ route('fees.student', $person) }}">Fees and payments</a>@endif
+                @if($canEditAdmission && ! $editingAdmission)
+                    <a class="ms-2" href="{{ route('students.show', ['student' => $person, 'admission' => $selected->id, 'edit_admission' => 1]) }}#admission-details">Edit Admission</a>
+                @endif
                 <a class="ms-2" href="#enrollments-heading">All admissions</a>
             </div>
         </div>
-        @include('admin.people.admission', $details)
+        @if($editingAdmission)
+            @include('admin.people.edit-admission', $details)
+        @else
+            @include('admin.people.admission', $details)
+        @endif
     </section>
 @endif
-@if($isAdmin) @include('partials.machine-sync') @endif
+@if($isAdmin) @include('partials.machine-sync', ['studentProfile' => ! $isTeacherProfile]) @endif
 @endsection

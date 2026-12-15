@@ -8,7 +8,7 @@
     <div class="form-section">
         <h2 class="form-section-title">Batch</h2>
         <div class="row g-3">
-            <div class="col-md-6">
+            <div class="col-md-4">
                 @php
                     $nextBatchNumber = $batch ? $batch->id : (int) \App\Models\Batch::max('id') + 1;
                     $previewStart = old('start_date', today()->toDateString());
@@ -20,13 +20,16 @@
             </div>
             <input type="hidden" name="status" value="{{ $batch?->status === 'cancelled' ? 'cancelled' : 'auto' }}">
             @foreach(['course_id' => ['Level', $courses], 'teacher_id' => ['Teacher', $teachers]] as $field => [$label, $options])
-                <div class="col-md-6">
-                    <label class="form-label required" for="{{ $field }}">{{ $label }}</label>
-                    <select class="form-select" id="{{ $field }}" name="{{ $field }}" required>
+                <div class="col-md-4">
+                    @php $optionalTeacher = $field === 'teacher_id' && ! $batch?->teacher_id; @endphp
+                    <label class="form-label {{ $optionalTeacher ? '' : 'required' }}" for="{{ $field }}">{{ $label }}</label>
+                    <select class="form-select" id="{{ $field }}" name="{{ $field }}" @required(! $optionalTeacher)>
+                        @if($optionalTeacher)<option value="">Not assigned</option>@endif
                         @foreach($options as $option)
                             <option value="{{ $option->id }}" @selected(old($field, $batch?->$field ?? request($field)) == $option->id)>{{ $option->name }}@if($field === 'course_id' && $option->level) ({{ $option->level }})@endif</option>
                         @endforeach
                     </select>
+                    @if($optionalTeacher)<div class="form-text">Classes are scheduled when you assign a teacher.</div>@endif
                 </div>
             @endforeach
         </div>
@@ -35,14 +38,14 @@
         <h2 class="form-section-title">Dates and capacity</h2>
         <div class="row g-3">
             @foreach(['start_date' => 'Start date', 'end_date' => 'End date'] as $field => $label)
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <label class="form-label required" for="{{ $field }}">{{ $label }}</label>
                     <input class="form-control" type="date" id="{{ $field }}" name="{{ $field }}" value="{{ old($field, $batch?->$field?->format('Y-m-d')) }}" @if($field === 'end_date') min="{{ old('start_date', $batch?->start_date?->format('Y-m-d')) }}" @endif required>
                     @error($field)<div class="text-danger small">{{ $message }}</div>@enderror
                     @if($field === 'end_date')<div class="form-text">Required for every batch. Must be on or after the start date; regular classes are scheduled through this date.</div>@endif
                 </div>
             @endforeach
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <label class="form-label required" for="max_students">Capacity</label>
                 <input class="form-control" id="max_students" name="max_students" type="number" min="1" max="500" value="{{ old('max_students', $batch?->max_students ?? 20) }}" required>
             </div>

@@ -39,6 +39,12 @@
                                 <li>@if(can_route('batches.destroy'))<form method="post" action="{{ route('batches.destroy', $batch) }}" data-confirm="Cancel {{ $batch->name }}? Enrollment and session history will be preserved.">@csrf @method('DELETE')
                                     <button class="dropdown-item text-danger"><i class="fas fa-ban me-2" aria-hidden="true"></i>Cancel batch</button></form>@endif</li>
                             @endif
+                            @if(in_array($batch->id, $deletable, true))
+                                <li><form method="post" action="{{ route('batches.delete-unused', $batch) }}" data-confirm="Permanently delete {{ $batch->name }} and its scheduled classes and weekly schedule? This cannot be undone.">
+                                    @csrf @method('DELETE')
+                                    <button class="dropdown-item text-danger"><i class="fas fa-trash me-2" aria-hidden="true"></i>Delete batch</button>
+                                </form></li>
+                            @endif
                         </x-list.row-menu>
                     </td>
                 </tr>

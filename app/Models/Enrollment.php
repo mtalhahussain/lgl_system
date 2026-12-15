@@ -15,6 +15,7 @@ class Enrollment extends Model
         'enrollment_date',
         'status',
         'total_fee',
+        'admission_fee',
         'paid_amount',
         'refunded_amount',
         'discount_amount',
@@ -33,6 +34,7 @@ class Enrollment extends Model
             'enrollment_date' => 'date',
             'transfer_date' => 'date',
             'dropout_date' => 'date',
+            'admission_fee' => 'decimal:2',
             'total_fee' => 'decimal:2',
             'paid_amount' => 'decimal:2',
             'refunded_amount' => 'decimal:2',
@@ -92,14 +94,26 @@ class Enrollment extends Model
         return $query->where('status', 'dropped');
     }
 
-    // Helper methods
+    public function payableMinor(): int
+    {
+        return \App\Support\Money::minor($this->total_fee) - \App\Support\Money::minor($this->discount_amount)
+            + \App\Support\Money::minor($this->admission_fee ?? '0');
+    }
+
+    public function admissionDueMinor(): int
+    {
+        $fee = \App\Support\Money::minor($this->admission_fee ?? '0');
+
+        return $fee === 0 ? 0 : $fee - $this->payments()->posted()->pluck('admission_fee_amount')
+            ->sum(fn ($amount) => \App\Support\Money::minor($amount));
+    }
+
     public function getRemainingFeeAttribute()
     {
         if ($this->status === 'transferred') {
             return '0.00';
         }
-        return \App\Support\Money::decimal(max(0, \App\Support\Money::minor($this->total_fee)
-            - \App\Support\Money::minor($this->net_paid) - \App\Support\Money::minor($this->discount_amount)));
+        return \App\Support\Money::decimal(max(0, $this->payableMinor() - \App\Support\Money::minor($this->net_paid)));
     }
 
     // Payments kept by the institute: posted payments less refunds.
@@ -122,7 +136,7 @@ class Enrollment extends Model
 
     public function getPaymentProgressPercentageAttribute()
     {
-        $net = \App\Support\Money::minor($this->total_fee) - \App\Support\Money::minor($this->discount_amount);
+        $net = $this->payableMinor();
         return $net > 0 ? (\App\Support\Money::minor($this->net_paid) / $net) * 100 : 100;
     }
 

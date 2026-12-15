@@ -112,7 +112,8 @@ class ClassSession extends Model
         return $this->batch->enrollments()
             ->where(function ($query) {
                 $query->whereIn('status', ['active', 'completed'])
-                    ->orWhere(fn ($query) => $query->where('status', 'transferred')->whereDate('transfer_date', '>=', $this->session_date))
+                    ->orWhere(fn ($query) => $query->where('status', 'transferred')->whereDate('transfer_date', '>', $this->session_date)
+                        ->where(fn ($cutoff) => $cutoff->whereNull('dropout_date')->orWhereDate('dropout_date', '>=', $this->session_date)))
                     ->orWhere(fn ($query) => $query->where('status', 'dropped')->whereDate('dropout_date', '>=', $this->session_date));
             })
             ->whereDate('enrollment_date', '<=', $this->session_date)

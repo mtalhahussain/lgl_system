@@ -10,6 +10,15 @@ use Carbon\Carbon;
 
 class EnrollmentService
 {
+    public function details(Enrollment $enrollment): array
+    {
+        $enrollment->loadMissing(['batch.course', 'feeInstallments', 'transferredToBatch', 'payments.reversal', 'refunds']);
+        $transferBatches = Batch::where('course_id', $enrollment->batch->course_id)
+            ->where('id', '!=', $enrollment->batch_id)->whereIn('status', ['upcoming', 'ongoing'])->get(['id', 'name']);
+
+        return compact('enrollment', 'transferBatches');
+    }
+
     /** CEFR order; a package covers 2-4 consecutive levels. */
     public const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 
@@ -429,7 +438,7 @@ class EnrollmentService
             'type' => 'enrollment', 'icon' => 'fa-user-graduate', 'level' => 'success',
             'title' => 'Enrollment confirmed',
             'body' => "You are enrolled in {$courseName} ({$batchName}).",
-            'url' => route('enrollments.show', $enrollment),
+            'url' => route('students.show', $enrollment->student_id),
         ]);
 
         if ($batch?->teacher_id) {
@@ -437,7 +446,7 @@ class EnrollmentService
                 'type' => 'enrollment', 'icon' => 'fa-user-plus', 'level' => 'info',
                 'title' => 'New student in your batch',
                 'body' => ($enrollment->student->name ?? 'A student')." joined {$batchName}.",
-                'url' => route('enrollments.show', $enrollment),
+                'url' => route('students.show', $enrollment->student_id),
             ]);
         }
 
@@ -445,7 +454,7 @@ class EnrollmentService
             'type' => 'enrollment', 'icon' => 'fa-user-graduate', 'level' => 'info',
             'title' => 'New enrollment',
             'body' => ($enrollment->student->name ?? 'A student')." enrolled in {$courseName} ({$batchName}).",
-            'url' => route('enrollments.show', $enrollment),
+            'url' => route('students.show', ['student' => $enrollment->student_id, 'admission' => $enrollment->id]),
         ], auth()->id());
     }
 }

@@ -1,7 +1,11 @@
 @extends('layouts.admin')
 @section('title', ucfirst($kind))
 @section('content')
-@php $students = $kind === 'students'; @endphp
+@php
+    $students = $kind === 'students';
+    $canViewAdmissions = $students && can_route('enrollments.show');
+    $canChangeAdmissions = $canViewAdmissions && can_route('enrollments.transfer');
+@endphp
 <x-list.header :icon="$kind === 'students' ? 'fa-users' : 'fa-chalkboard-teacher'" :title="ucfirst($kind)" eyebrow="People" :subtitle="$students ? 'Admitted learners and their batches' : 'Teaching staff and assignments'">
     <a class="btn btn-primary" href="{{ route($kind.'.create') }}"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{ $students ? 'Student admission' : 'Add teacher' }}</a>
 </x-list.header>
@@ -40,16 +44,20 @@
                     @endif
                     @if($students)
                         <td>@forelse($person->enrollments as $admission)
-                            <a class="cell-main" href="{{ route('enrollments.show', $admission) }}">{{ $admission->batch?->course?->name }} ({{ $admission->batch?->course?->level }})</a>
-                            <span class="cell-sub">{{ $admission->batch?->name }}</span>
+                            @if($canViewAdmissions)<a href="{{ \App\Support\EnrollmentLink::detail($admission) }}#admission-details">@endif
+                            <span class="cell-main">{{ $admission->batch?->course?->name }} ({{ $admission->batch?->course?->level }})</span><span class="cell-sub">{{ $admission->batch?->name }}</span>
+                            @if($canViewAdmissions)</a>@endif
                         @empty<span class="text-muted">Admission pending</span>@endforelse</td>
                         <td class="num">@forelse($person->enrollments as $admission)<span class="cell-main">{{ currency_format($admission->discount_amount) }}</span><span class="cell-sub">{{ $admission->batch?->name }}</span>@empty—@endforelse</td>
-                        <td class="num">@forelse($person->enrollments as $admission)<a class="cell-main" href="{{ route('enrollments.show', $admission) }}">{{ currency_format($admission->remaining_fee) }}</a><span class="cell-sub">{{ $admission->batch?->name }}</span>@empty—@endforelse</td>
+                        <td class="num">@forelse($person->enrollments as $admission)@if($canViewAdmissions)<a href="{{ \App\Support\EnrollmentLink::detail($admission) }}#admission-details">@endif
+                            <span class="cell-main">{{ currency_format($admission->remaining_fee) }}</span><span class="cell-sub">{{ $admission->batch?->name }}</span>
+                            @if($canViewAdmissions)</a>@endif
+                        @empty—@endforelse</td>
                     @else<td>{{ $person->taught_batches_count }}</td>@endif
                     <td><x-list.status :value="$person->is_active ? 'active' : 'inactive'" /></td>
                     <td>{{ $person->created_at?->format('d M Y') }}</td>
                     <td class="text-end">
-                        @if($students && $person->is_active)
+                        @if($students && $person->is_active && can_route('biometric.resync-user'))
                             <form class="d-inline" method="post" action="{{ route('biometric.resync-user', $person) }}">
                                 @csrf
                                 <button class="btn btn-icon" type="submit" title="Send to attendance machines" aria-label="Sync {{ $person->name }} to attendance machines"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
@@ -57,10 +65,18 @@
                         @endif
                         <x-list.row-menu :label="$person->name">
                             <li><a class="dropdown-item" href="{{ route($kind.'.show', $person) }}"><i class="fas fa-eye me-2" aria-hidden="true"></i>View</a></li>
-                            <li><a class="dropdown-item" href="{{ route($kind.'.edit', $person) }}"><i class="fas fa-pen me-2" aria-hidden="true"></i>Edit</a></li>
-                            @if($students)<li><a class="dropdown-item" href="{{ route('fees.student', $person) }}"><i class="fas fa-money-bill me-2" aria-hidden="true"></i>Fees</a></li>@endif
+                            @if(can_route($kind.'.edit'))<li><a class="dropdown-item" href="{{ route($kind.'.edit', $person) }}"><i class="fas fa-pen me-2" aria-hidden="true"></i>Edit</a></li>@endif
+                            @if($students && can_route('fees.student'))<li><a class="dropdown-item" href="{{ route('fees.student', $person) }}"><i class="fas fa-money-bill me-2" aria-hidden="true"></i>Fees</a></li>@endif
                             @if($students && $person->is_active) @if(can_route('students.create'))<li><a class="dropdown-item" href="{{ route('students.create', ['student_id' => $person->id]) }}">Add admission</a></li>@endif @endif
-                            @if($person->is_active)
+                            @if($canViewAdmissions)
+                                @foreach($person->enrollments as $admission)
+                                    <li><a class="dropdown-item" href="{{ \App\Support\EnrollmentLink::detail($admission) }}#admission-details">
+                                        <i class="fas fa-file-signature me-2" aria-hidden="true"></i>{{ $admission->batch?->name }} #{{ $admission->id }}
+                                        <span class="cell-sub">{{ $canChangeAdmissions && $admission->status === 'active' ? 'View / transfer / withdraw' : 'View admission' }}</span>
+                                    </a></li>
+                                @endforeach
+                            @endif
+                            @if($person->is_active && can_route($kind.'.destroy'))
                                 <li><hr class="dropdown-divider"></li>
                                 <li><form method="post" action="{{ route($kind.'.destroy', $person) }}" data-confirm="Deactivate {{ $person->name }}? History will be preserved.">@csrf @method('DELETE')
                                     <button class="dropdown-item text-danger"><i class="fas fa-user-slash me-2" aria-hidden="true"></i>Deactivate</button></form></li>

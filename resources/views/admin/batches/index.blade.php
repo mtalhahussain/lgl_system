@@ -32,7 +32,7 @@
                         <x-list.row-menu :label="$batch->name">
                             <li><a class="dropdown-item" href="{{ route('batches.show', $batch) }}"><i class="fas fa-eye me-2" aria-hidden="true"></i>View</a></li>
                             @if(can_route('batches.edit'))<li><a class="dropdown-item" href="{{ route('batches.edit', $batch) }}"><i class="fas fa-pen me-2" aria-hidden="true"></i>Edit</a></li>@endif
-                            @if(can_route('enrollments.create'))<li><a class="dropdown-item" href="{{ route('enrollments.create', ['batch_id' => $batch->id]) }}"><i class="fas fa-user-plus me-2" aria-hidden="true"></i>Enroll student</a></li>@endif
+                            @if(can_route('enrollments.create'))<li><a class="dropdown-item" href="{{ route(can_route('students.create') ? 'students.create' : 'enrollments.create', ['batch_id' => $batch->id]) }}"><i class="fas fa-user-plus me-2" aria-hidden="true"></i>Enroll student</a></li>@endif
                             <li><a class="dropdown-item" href="{{ route('fees.batch', $batch) }}"><i class="fas fa-money-bill me-2" aria-hidden="true"></i>Batch fees</a></li>
                             @if($batch->status !== 'cancelled')
                                 <li><hr class="dropdown-divider"></li>

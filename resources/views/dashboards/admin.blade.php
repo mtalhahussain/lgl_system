@@ -3,7 +3,7 @@
 @section('content')
 <div class="page-heading">
     <div><div class="eyebrow">OVERVIEW</div><h1><i class="fas fa-tachometer-alt me-2 text-primary" aria-hidden="true"></i>Admin Dashboard</h1><p class="page-subtitle">Welcome back, {{ explode(' ', auth()->user()->name)[0] }}. Here’s your institute at a glance.</p></div>
-    @if(can_route('enrollments.create'))<a class="btn btn-primary" href="{{ route('enrollments.create') }}"><i class="fas fa-plus me-2" aria-hidden="true"></i>New admission</a>@endif
+    @if(can_route('students.create'))<a class="btn btn-primary" href="{{ route('students.create') }}"><i class="fas fa-plus me-2" aria-hidden="true"></i>New admission</a>@endif
 </div>
 <div class="tw:grid tw:grid-cols-1 tw:gap-4 tw:sm:grid-cols-2 tw:xl:grid-cols-4 tw:mb-6">
     @foreach($stats as $label => $value)
@@ -15,10 +15,10 @@
 @include('dashboards.partials.teacher-next-classes')
 <div class="tw:grid tw:grid-cols-1 tw:gap-5 tw:xl:grid-cols-3 tw:mb-6">
     <section class="panel tw:xl:col-span-2">
-        <div class="panel-heading"><h2>Recent admissions</h2><a href="{{ route('enrollments.index') }}" class="link-mini">View all <i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></a></div>
+        <div class="panel-heading"><h2>Recent admissions</h2><a href="{{ route('students.index') }}" class="link-mini">View all <i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></a></div>
         <div class="table-responsive"><table class="table"><thead><tr><th>STUDENT</th><th>BATCH</th><th>STATUS</th><th></th></tr></thead><tbody>
             @forelse($recent as $row)
-                <tr><td><div class="person-cell"><span class="user-avatar">{{ mb_substr($row->student->name, 0, 1) }}</span><div><strong>{{ $row->student->name }}</strong><small>Enrollment #{{ $row->id }}</small></div></div></td><td>{{ $row->batch->name }}</td><td><span class="status-pill">{{ $row->status }}</span></td><td><a href="{{ route('enrollments.show', $row) }}" aria-label="View enrollment for {{ $row->student->name }}" class="text-slate-muted"><i class="fas fa-arrow-right" aria-hidden="true"></i></a></td></tr>
+                <tr><td><div class="person-cell"><span class="user-avatar">{{ mb_substr($row->student->name, 0, 1) }}</span><div><strong>{{ $row->student->name }}</strong><small>Enrollment #{{ $row->id }}</small></div></div></td><td>{{ $row->batch->name }}</td><td><span class="status-pill">{{ $row->status }}</span></td><td><a href="{{ \App\Support\EnrollmentLink::detail($row) }}" aria-label="View enrollment for {{ $row->student->name }}" class="text-slate-muted"><i class="fas fa-arrow-right" aria-hidden="true"></i></a></td></tr>
             @empty<tr><td colspan="4" class="empty-state">No admissions yet. Create your first admission to get started.</td></tr>@endforelse
         </tbody></table></div>
     </section>

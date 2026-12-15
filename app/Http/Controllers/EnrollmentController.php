@@ -6,6 +6,7 @@ use App\Models\Enrollment;
 use App\Services\EnrollmentService;
 use App\Services\FeeCalculatorService;
 use App\Services\PayrollService;
+use App\Support\EnrollmentLink;
 use App\Support\ListQuery;
 use App\Support\Money;
 use Illuminate\Http\Request;
@@ -70,21 +71,7 @@ class EnrollmentController extends Controller
     {
         $this->authorize('view', $enrollment);
         
-        $enrollment->load([
-            'student',
-            'batch.course',
-            'feeInstallments',
-            'transferredToBatch',
-            'payments.reversal',
-            'refunds',
-        ]);
-        
-        $enrollment->remaining_fee = $enrollment->remaining_fee;
-        $enrollment->payment_progress = $enrollment->payment_progress_percentage;
-        
-        $transferBatches = \App\Models\Batch::where('course_id', $enrollment->batch->course_id)
-            ->where('id', '!=', $enrollment->batch_id)->whereIn('status', ['upcoming', 'ongoing'])->get(['id', 'name']);
-        return view('admin.enrollments.show', compact('enrollment', 'transferBatches'));
+        return view('admin.enrollments.show', $this->enrollmentService->details($enrollment));
     }
 
     public function store(Request $request)
@@ -142,7 +129,7 @@ class EnrollmentController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages(['correction' => $e->getMessage()]);
         }
 
-        return redirect()->route('enrollments.show', $corrected)->with('success', 'Batch corrected. Fee agreement and installments preserved.');
+        return redirect(EnrollmentLink::detail($corrected))->with('success', 'Batch corrected. Fee agreement and installments preserved.');
     }
 
     public function transfer(Request $request, Enrollment $enrollment)
@@ -162,7 +149,7 @@ class EnrollmentController extends Controller
             );
             $payWarning = app(PayrollService::class)->refreshBatchDue($enrollment->batch_id, $request->user());
             if (!$request->expectsJson()) {
-                return redirect()->route('enrollments.show', $newEnrollment)->with('success', 'Student transferred. Fee schedule preserved.')
+                return redirect(EnrollmentLink::detail($newEnrollment))->with('success', 'Student transferred. Fee schedule preserved.')
                     ->with('warning', $payWarning);
             }
             
@@ -200,7 +187,7 @@ class EnrollmentController extends Controller
             );
             $payWarning = app(PayrollService::class)->refreshBatchDue($enrollment->batch_id, $request->user());
             if (!$request->expectsJson()) {
-                return redirect()->route('enrollments.show', $enrollment)->with('success', 'Enrollment withdrawn. Existing debt and payment history preserved.')
+                return redirect(EnrollmentLink::detail($enrollment))->with('success', 'Enrollment withdrawn. Existing debt and payment history preserved.')
                     ->with('warning', $payWarning);
             }
             
@@ -287,7 +274,7 @@ class EnrollmentController extends Controller
 
         return $newRefund
             ? redirect()->route('refunds.show', $newRefund)->with('success', 'Discount updated and refund recorded.')
-            : redirect()->route('enrollments.show', $enrollment)->with('success', 'Discount updated; unpaid installments adjusted.');
+            : redirect(EnrollmentLink::detail($enrollment))->with('success', 'Discount updated; unpaid installments adjusted.');
     }
 
     public function applyDiscount(Request $request, Enrollment $enrollment)

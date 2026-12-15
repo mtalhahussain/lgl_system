@@ -9,7 +9,7 @@
 <div class="doc-wrap">
     <div class="doc-actions d-print-none">
         @if($isAdmin)
-            <a class="btn btn-outline-secondary" href="{{ route('enrollments.show', $refund->enrollment_id) }}"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Enrollment</a>
+            <a class="btn btn-outline-secondary" href="{{ \App\Support\EnrollmentLink::detail($refund->enrollment) }}"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Enrollment</a>
         @else
             <a class="btn btn-outline-secondary" href="{{ route('fees.student', auth()->user()) }}"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>My fees</a>
         @endif

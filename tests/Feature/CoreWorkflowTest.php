@@ -45,8 +45,16 @@ class CoreWorkflowTest extends TestCase
     public function test_unpaid_transfer_moves_one_schedule_without_duplicate_debt(): void
     {
         $source = app(EnrollmentService::class)->enrollStudent($this->student->id, $this->batch->id, 10, 3);
-        $this->post('/enrollments/'.$source->id.'/transfer', ['new_batch_id' => $this->target->id])->assertRedirect();
+        $response = $this->post('/enrollments/'.$source->id.'/transfer', ['new_batch_id' => $this->target->id])->assertRedirect();
         $new = Enrollment::where('transferred_from_enrollment_id', $source->id)->sole();
+        $profile = '/students/'.$this->student->id;
+        $response->assertRedirect($profile.'?admission='.$new->id);
+        $this->get($profile)->assertOk()->assertSee('Admission #'.$new->id)->assertSee(route('enrollments.withdraw', $new), false);
+        $this->get($profile.'?admission='.$source->id)->assertOk()->assertSee('Schedule moved')->assertDontSee('Withdraw enrollment');
+        $other = User::factory()->create(['role' => 'student']);
+        $this->get('/students/'.$other->id.'?admission='.$new->id)->assertNotFound();
+        $this->actingAs($this->student)->get($profile.'?admission='.$new->id)->assertForbidden();
+        $this->actingAs($this->admin);
         $this->assertSame('transferred', $source->fresh()->status);
         $this->assertSame('0.00', $source->fresh()->remaining_fee);
         $this->assertSame('90.00', $new->remaining_fee);
@@ -79,7 +87,8 @@ class CoreWorkflowTest extends TestCase
         $originalName = $this->student->name;
         $this->student->update(['name' => 'Changed after payment']);
         $this->get('/payments/'.$payment->id)->assertOk()->assertSee($originalName)->assertDontSee('Changed after payment');
-        $this->get('/admin/dashboard')->assertOk()->assertViewHas('finance', fn ($rows) => $rows['Outstanding'] === '80.00' && $rows['Net collected'] === '20.00');
+        $this->get('/admin/dashboard')->assertOk()->assertSee(route('students.create'), false)
+            ->assertDontSee(route('enrollments.create'), false)->assertViewHas('finance', fn ($rows) => $rows['Outstanding'] === '80.00' && $rows['Net collected'] === '20.00');
         $this->get('/fees/reports')->assertOk()->assertViewHas('net', '20.00');
         $this->actingAs($this->teacher)->get('/teacher/dashboard')->assertOk()->assertSee('Morning')->assertDontSee('Net collected');
         $this->actingAs($this->student)->get('/student/dashboard')->assertOk()->assertSee('Morning')->assertDontSee('Net collected');

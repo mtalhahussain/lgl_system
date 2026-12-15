@@ -130,7 +130,7 @@ class RefundTest extends TestCase
     public function test_no_refund_is_recorded_when_the_discount_fits_unpaid_amounts(): void
     {
         $this->pay('3000');
-        $this->change('25', ['refund_method' => 'cash', 'submission_key' => (string) Str::uuid()])->assertRedirect('/enrollments/'.$this->enrollment->id);
+        $this->change('25', ['refund_method' => 'cash', 'submission_key' => (string) Str::uuid()])->assertRedirect('/students/'.$this->enrollment->student_id.'?admission='.$this->enrollment->id);
         $this->assertDatabaseCount('fee_refunds', 0);
         $this->assertSame(['3000.00', '3000.00', '750.00'], $this->schedule());
     }

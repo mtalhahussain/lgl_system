@@ -43,7 +43,7 @@
                         </button>
                         @if($isAdmin)
                             <x-list.row-menu :label="$enrollment->student->name">
-                                <li><a class="dropdown-item" href="{{ route('enrollments.show', $enrollment) }}"><i class="fas fa-file-signature me-2" aria-hidden="true"></i>Enrollment</a></li>
+                                <li><a class="dropdown-item" href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}"><i class="fas fa-file-signature me-2" aria-hidden="true"></i>Enrollment</a></li>
                                 <li><a class="dropdown-item" href="{{ route('fees.student', $enrollment->student) }}"><i class="fas fa-user me-2" aria-hidden="true"></i>All fees for student</a></li>
                             </x-list.row-menu>
                         @endif
@@ -64,7 +64,7 @@
                                     @endforelse
                                     </tbody>
                                 </table>
-                                <p class="cell-sub mt-2">Agreed {{ currency_format($enrollment->total_fee) }}; discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id) <a href="{{ route('enrollments.show', $enrollment) }}#fee-heading">Edit discount</a>@endif
+                                <p class="cell-sub mt-2">Agreed {{ currency_format($enrollment->total_fee) }}; discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id) <a href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#fee-heading">Edit discount</a>@endif
                                 @if($enrollment->enrollment_package_id)<a href="{{ route('enrollment-packages.show', $enrollment->enrollment_package_id) }}">Package agreement</a>@endif</p>
                                 @if(can_route('whatsapp.index'))
                                     <div class="d-flex justify-content-between align-items-baseline mt-3">

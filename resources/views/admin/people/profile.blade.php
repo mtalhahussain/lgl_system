@@ -46,6 +46,7 @@
         @if($isTeacherProfile && $isAdmin)
             <a class="btn btn-outline-primary" href="{{ route('payroll.index', ['teacher_id' => $person->id]) }}"><i class="fas fa-hand-holding-usd me-1" aria-hidden="true"></i>Payroll</a>
         @elseif(! $isTeacherProfile)
+            @if($person->is_active && can_route('students.create'))<a class="btn btn-outline-primary" href="{{ route('students.create', ['student_id' => $person->id]) }}">Add admission</a>@endif
             @if(($viewer->actsAsAdmin() && can_route('fees.student')) || $viewer->id === $person->id)<a class="btn btn-outline-primary" href="{{ route('fees.student', $person) }}"><i class="fas fa-receipt me-1" aria-hidden="true"></i>Fees and receipts</a>@endif
             <a class="btn btn-outline-primary" href="{{ route('attendance.student', $person) }}"><i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>Attendance</a>
             @if(can_route('certificates.index'))<a class="btn btn-outline-primary" href="{{ route('certificates.index', ['student' => $person->id]) }}"><i class="fas fa-award me-1" aria-hidden="true"></i>Issue Certificate</a>@endif
@@ -167,8 +168,8 @@
                     <thead><tr><th scope="col">Batch</th><th scope="col">Enrolled</th><th scope="col" class="num">Discount</th><th scope="col" class="num">Net fee</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th></tr></thead>
                     <tbody>
                     @forelse($enrollments->sortByDesc('enrollment_date') as $row)
-                        <tr>
-                            <td>@if(can_route('enrollments.show'))<a class="cell-main" href="{{ route('enrollments.show', $row) }}">{{ $row->batch?->name }}</a>@else<span class="cell-main">{{ $row->batch?->name }}</span>@endif<span class="cell-sub">{{ $row->batch?->course?->name }}@if($row->batch?->course?->level) ({{ $row->batch?->course?->level }})@endif</span></td>
+                        <tr @class(['table-active' => ($details['enrollment']->id ?? null) === $row->id])>
+                            <td>@if(can_route('enrollments.show'))<a class="cell-main" href="{{ \App\Support\EnrollmentLink::detail($row) }}#admission-details">{{ $row->batch?->name }}</a>@else<span class="cell-main">{{ $row->batch?->name }}</span>@endif<span class="cell-sub">{{ $row->batch?->course?->name }}@if($row->batch?->course?->level) ({{ $row->batch?->course?->level }})@endif</span></td>
                             <td>{{ $row->enrollment_date?->format('d M Y') }}</td>
                             <td class="num"><strong>{{ currency_format($row->discount_amount) }}</strong></td>
                             <td class="num">{{ currency_format(\App\Support\Money::decimal(max(0, \App\Support\Money::minor($row->total_fee) - \App\Support\Money::minor($row->discount_amount)))) }}<span class="cell-sub">of {{ currency_format($row->total_fee) }}</span></td>
@@ -190,5 +191,23 @@
         @endif
     </div>
 </div>
+@if($details ?? null)
+    @php $selected = $details['enrollment']; @endphp
+    <section id="admission-details" aria-labelledby="admission-heading">
+        <div class="panel mb-3">
+            <div class="panel-heading">
+                <h2 id="admission-heading">{{ $person->name }} &middot; {{ $selected->batch->name }} &middot; {{ $selected->batch->course->name }} ({{ $selected->batch->course->level }})</h2>
+                <x-list.status :value="$selected->status" :label="$selected->status === 'dropped' ? 'withdrawn' : null" />
+            </div>
+            <div class="pad-panel-sm">
+                Admission #{{ $selected->id }} &middot; {{ $selected->enrollment_date?->format('d M Y') }}
+                @if(can_route('batches.show'))<a class="ms-2" href="{{ route('batches.show', $selected->batch) }}">View batch</a>@endif
+                @if(can_route('fees.student'))<a class="ms-2" href="{{ route('fees.student', $person) }}">Fees and payments</a>@endif
+                <a class="ms-2" href="#enrollments-heading">All admissions</a>
+            </div>
+        </div>
+        @include('admin.people.admission', $details)
+    </section>
+@endif
 @if($isAdmin) @include('partials.machine-sync') @endif
 @endsection

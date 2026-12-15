@@ -151,8 +151,24 @@ class StudentRegistrationTest extends TestCase
         $this->post('/students', $this->data())->assertSessionHasNoErrors();
         $this->get('/students')->assertOk()->assertDontSee('Multi-level package')->assertDontSee('Enrollment status')->assertDontSee('>Admitted<', false)
             ->assertSee('Discount')->assertSee('Outstanding')->assertSee('Upcoming A1')->assertSee('A1')
-            ->assertSee(route('enrollments.show', Enrollment::sole()), false)
+            ->assertSee(route('students.show', ['student' => Enrollment::sole()->student_id, 'admission' => Enrollment::sole()->id]).'#admission-details', false)
+            ->assertSee('View / transfer / withdraw')->assertDontSee(route('enrollments.show', Enrollment::sole()), false)
             ->assertDontSee('Students &amp; Admissions', false)->assertDontSee('aria-label="Students and admissions"', false);
+    }
+
+    public function test_staff_need_admissions_access_for_details_and_edit_access_for_actions(): void
+    {
+        $this->post('/students', $this->data())->assertSessionHasNoErrors();
+        $row = Enrollment::sole();
+        $profile = '/students/'.$row->student_id;
+        $url = $profile.'?admission='.$row->id;
+        $staff = User::factory()->create(['role' => 'staff', 'is_active' => true]);
+        $grant = fn ($module) => \App\Models\RolePermission::create(['role' => 'staff', 'module' => $module, 'action' => 'view', 'allowed' => true]);
+        $grant('students');
+        $this->actingAs($staff)->get($profile)->assertOk()->assertDontSee('Fee agreement');
+        $this->get($url)->assertForbidden();
+        $grant('enrollments');
+        $this->get($url)->assertOk()->assertSee('Fee agreement')->assertDontSee('Edit discount')->assertDontSee('Withdraw enrollment');
     }
 
     public function test_missing_profile_fields_are_editable_validated_and_saved_with_admission(): void

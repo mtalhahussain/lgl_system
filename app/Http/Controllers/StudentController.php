@@ -92,7 +92,7 @@ class StudentController extends Controller
             ? 'Student registered and enrolled. Fee plan created.' : 'Student registered. No batch selected; admission can be added later.');
     }
 
-    public function show(User $student)
+    public function show(Request $request, User $student)
     {
         abort_unless($student->isStudent(), 404);
         $this->authorize('view', $student);
@@ -110,25 +110,26 @@ class StudentController extends Controller
             abort(403);
         }
 
-        // Check if teacher can view this student (only their assigned students)
-        if (auth()->user()->role === 'teacher') {
-            $hasAccess = $student->enrollments()
-                ->whereHas('batch', function ($q) {
-                    $q->where('teacher_id', auth()->id());
-                })
-                ->exists();
-
-            if (! $hasAccess) {
-                abort(403, 'You can only view students from your assigned batches.');
-            }
-        }
-
         $student->load('enrollments.batch.course');
+        $details = null;
+        if ($request->has('admission')) {
+            abort_unless(can_route('enrollments.show'), 403);
+            abort_unless(is_string($request->query('admission')) && ctype_digit($request->query('admission')), 404);
+            $selected = $student->enrollments->firstWhere('id', $request->integer('admission'));
+            abort_unless($selected, 404);
+        } elseif (can_route('enrollments.show')) {
+            $ordered = $student->enrollments->sortByDesc('id')->sortByDesc('enrollment_date');
+            $selected = $ordered->firstWhere('status', 'active') ?? $ordered->first();
+        }
+        if (isset($selected)) {
+            $this->authorize('view', $selected);
+            $details = $this->enrollmentService->details($selected);
+        }
         $reminders = can_route('whatsapp.index')
             ? WhatsappMessage::with(['enrollment.batch:id,name', 'sender:id,name'])->where('student_id', $student->id)->latest('id')->limit(25)->get()
             : null;
 
-        return view('admin.people.profile', ['person' => $student, 'kind' => 'students', 'enrollments' => $student->enrollments, 'batches' => collect(), 'reminders' => $reminders]);
+        return view('admin.people.profile', ['person' => $student, 'kind' => 'students', 'enrollments' => $student->enrollments, 'batches' => collect(), 'reminders' => $reminders, 'details' => $details]);
     }
 
     public function edit(User $student)

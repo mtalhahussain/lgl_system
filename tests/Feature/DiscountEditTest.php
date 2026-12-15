@@ -47,7 +47,7 @@ class DiscountEditTest extends TestCase
     public function test_more_discount_trims_the_latest_unpaid_installment_before_payments(): void
     {
         $this->assertSame(['3000.00', '3000.00', '3000.00'], $this->schedule());
-        $this->change('10')->assertRedirect('/enrollments/'.$this->enrollment->id);
+        $this->change('10')->assertRedirect('/students/'.$this->enrollment->student_id.'?admission='.$this->enrollment->id);
 
         $fresh = $this->enrollment->fresh();
         $this->assertSame(['900.00', '10'], [$fresh->discount_amount, $fresh->discount_percentage]);
@@ -63,7 +63,7 @@ class DiscountEditTest extends TestCase
         $this->get('/fees')->assertOk()->assertSee(currency_format('900.00').' off');
         $student = $this->enrollment->student;
         $this->get('/students/'.$student->id)->assertOk()->assertSee('<strong>'.currency_format('900.00').'</strong>', false)->assertSee('8,100', false)
-            ->assertSee(route('enrollments.show', $this->enrollment), false);
+            ->assertSee(route('students.show', ['student' => $student, 'admission' => $this->enrollment->id]), false)->assertSee('Edit discount');
         $this->actingAs($student)->get('/students/'.$student->id)->assertOk()->assertSee('<strong>'.currency_format('900.00').'</strong>', false)
             ->assertDontSee(route('enrollments.show', $this->enrollment), false);
     }

@@ -11,11 +11,13 @@ class TeacherDue extends Model
 
     protected $guarded = ['id'];
 
+    protected $hidden = ['batch_calculation'];
+
     private const VOID_FIELDS = ['active_key', 'voided_at', 'voided_by', 'void_reason'];
 
     protected function casts(): array
     {
-        return ['rate' => 'decimal:2', 'amount' => 'decimal:2', 'student_count' => 'integer',
+        return ['batch_calculation' => 'array', 'rate' => 'decimal:2', 'amount' => 'decimal:2', 'student_count' => 'integer',
             'created_at' => 'datetime', 'voided_at' => 'datetime'];
     }
 

@@ -7,6 +7,7 @@ use App\Models\BatchExam;
 use App\Models\StudentExamResult;
 use App\Models\User;
 use App\Services\ExamGradingService;
+use App\Services\ExamMaterialService;
 use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -36,9 +37,10 @@ class ExamController extends Controller
             ->whereDoesntHave('results', fn ($query) => $query->where('student_id', $request->user()->id))
             ->whereHas('batch.enrollments', fn ($query) => $query->where('student_id', $request->user()->id)
                 ->whereIn('status', ['active', 'completed']))
-            ->with('batch.course:id,name,level');
+            ->with(['batch.course:id,name,level', 'sections', 'materials' => fn ($q) => $q->releasedTo($request->user())]);
         $resultsQuery = StudentExamResult::where('student_id', $request->user()->id)
-            ->with(['batchExam.batch.course:id,level', 'sectionMarks.section', 'activeCertificate'])
+            ->with(['batchExam.batch.course:id,level', 'sectionMarks.section', 'activeCertificate',
+                'batchExam.materials' => fn ($q) => $q->releasedTo($request->user())])
             ->orderByDesc('graded_at');
         $kpis = [
             ['label' => 'Scheduled', 'value' => (clone $scheduledQuery)->count(), 'icon' => 'fa-calendar-day'],
@@ -99,7 +101,7 @@ class ExamController extends Controller
     {
         $data = $this->validateExam($request);
 
-        $exam = DB::transaction(function () use ($data, $request) {
+        $exam = app(ExamMaterialService::class)->save($request, function () use ($data, $request) {
             $batch = Batch::whereKey($data['batch_id'])->lockForUpdate()->firstOrFail();
             abort_if($request->user()->isTeacher() && (int) $batch->teacher_id !== (int) $request->user()->id, 403);
 
@@ -145,31 +147,35 @@ class ExamController extends Controller
     {
         $data = $this->validateExam($request);
 
-        if ($exam->results()->exists()) {
-            if ((int) $data['batch_id'] !== $exam->batch_id) {
-                throw ValidationException::withMessages([
-                    'batch_id' => 'Cannot change the batch after results have been recorded.',
-                ]);
+        app(ExamMaterialService::class)->save($request, function () use ($exam, $data) {
+            $exam = BatchExam::lockForUpdate()->findOrFail($exam->id);
+            $graded = $exam->results()->exists();
+            if ((int) $data['batch_id'] !== $exam->batch_id && ($graded || $exam->materials()->exists())) {
+                throw ValidationException::withMessages(['batch_id' => 'An exam with files or results must stay in its original batch.']);
             }
-            $exam->load('sections');
-            foreach ($data['sections'] as $s) {
-                $section = $exam->sections->firstWhere('name', $s['name']);
-                if ($section && ((float) $section->max_marks !== (float) $s['max_marks']
-                    || (float) $section->passing_marks !== (float) $s['passing_marks'])) {
-                    throw ValidationException::withMessages([
-                        'sections' => 'Cannot change section marks after results have been recorded.',
-                    ]);
+            if ($graded) {
+                if ($data['type'] !== $exam->type || count($data['sections']) !== $exam->sections->count()) {
+                    throw ValidationException::withMessages(['sections' => 'Exam type and skills are locked after grading.']);
+                }
+                foreach ($data['sections'] as $s) {
+                    $section = $exam->sections->firstWhere('name', $s['name']);
+                    if (! $section || (float) $section->max_marks !== (float) $s['max_marks']
+                        || (float) $section->passing_marks !== (float) $s['passing_marks']) {
+                        throw ValidationException::withMessages(['sections' => 'Cannot change section marks after results have been recorded.']);
+                    }
                 }
             }
-        }
-
-        DB::transaction(function () use ($exam, $data) {
             $exam->update(['batch_id' => $data['batch_id'], 'name' => $data['name'],
                 'type' => $data['type'], 'exam_date' => $data['exam_date']]);
-            foreach ($data['sections'] as $i => $s) {
-                $exam->sections()->updateOrCreate(['name' => $s['name']],
-                    ['max_marks' => $s['max_marks'], 'passing_marks' => $s['passing_marks'], 'sort' => $i + 1]);
+            if (! $graded) {
+                $exam->sections()->whereNotIn('name', array_column($data['sections'], 'name'))->delete();
+                foreach ($data['sections'] as $i => $s) {
+                    $exam->sections()->updateOrCreate(['name' => $s['name']],
+                        ['max_marks' => $s['max_marks'], 'passing_marks' => $s['passing_marks'], 'sort' => $i + 1]);
+                }
             }
+
+            return $exam;
         });
 
         return redirect()->route('exams.show', $exam)->with('success', 'Exam updated.');
@@ -180,6 +186,9 @@ class ExamController extends Controller
         $this->authorizeTeacher($exam);
         $exam->load(['batch.course', 'sections', 'results.sectionMarks', 'results.activeCertificate']);
 
+        if (can_route('exams.materials.file')) {
+            $exam->load('materials.uploader:id,name');
+        }
         $students = User::students()
             ->whereHas('enrollments', fn ($q) => $q->where('batch_id', $exam->batch_id)
                 ->whereIn('status', ['active', 'completed']))
@@ -230,9 +239,9 @@ class ExamController extends Controller
                 }
             })],
             'name' => ['required', 'string', 'max:255'],
-            'type' => ['required', Rule::in(['final', 'mid', 'retake', 'other'])],
+            'type' => ['required', Rule::in(array_keys(BatchExam::TYPES))],
             'exam_date' => ['required', 'date'],
-            'sections' => ['required', 'array', 'size:4'],
+            'sections' => ['required', 'array', 'max:4', $request->input('type') === 'final' ? 'size:4' : 'min:1'],
             'sections.*.name' => ['required', 'distinct', Rule::in(BatchExam::SECTIONS)],
             'sections.*.max_marks' => ['required', 'numeric', 'min:1', 'max:9999.99'],
             'sections.*.passing_marks' => ['required', 'numeric', 'min:0', 'max:9999.99'],
@@ -245,6 +254,8 @@ class ExamController extends Controller
                 ]);
             }
         }
+
+        $data['sections'] = collect($data['sections'])->sortBy(fn ($section) => array_search($section['name'], BatchExam::SECTIONS, true))->values()->all();
 
         return $data;
     }

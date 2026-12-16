@@ -113,4 +113,22 @@
         @endif
     </section>
 </div>
+@if($handovers->isNotEmpty())
+    <section class="panel mt-3" aria-labelledby="teacher-history">
+        <div class="panel-heading"><h2 id="teacher-history">Teacher history</h2></div>
+        <div class="table-responsive"><table class="table list-table">
+            <thead><tr><th>Effective from</th><th>Previous teacher</th><th>New teacher</th><th>Reason</th></tr></thead>
+            <tbody>
+            @foreach($handovers as $change)
+                <tr>
+                    <td>{{ isset($change->changes['effective_date']) ? \Illuminate\Support\Carbon::parse($change->changes['effective_date'])->format('d M Y') : $change->created_at->format('d M Y, h:i A') }}</td>
+                    <td>{{ $teacherNames->get($change->changes['before']['teacher_id'] ?? null) ?? 'Unassigned' }}</td>
+                    <td>{{ $teacherNames->get($change->changes['after']['teacher_id'] ?? null) ?? 'Unassigned' }}</td>
+                    <td>{{ $change->changes['reason'] ?? '-' }}</td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table></div>
+    </section>
+@endif
 @endsection

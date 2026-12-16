@@ -17,6 +17,8 @@ use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class BatchExamTest extends TestCase
@@ -357,6 +359,126 @@ class BatchExamTest extends TestCase
         $exam = BatchExam::sole();
         $this->assertSame(4, $exam->sections()->count());
         $this->assertSame('30.00', $exam->sections()->where('name', 'Schreiben')->value('max_marks'));
+    }
+
+    public function test_listening_test_grades_only_selected_skill_and_cannot_issue_a_certificate(): void
+    {
+        $teacher = User::factory()->create(['role' => 'teacher']);
+        $student = User::factory()->create(['role' => 'student']);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $batch = $this->batch($teacher);
+        $this->enroll($batch, $student);
+        $data = $this->creationPayload($batch);
+        $data['sections'] = [$data['sections'][0]];
+        $this->actingAs($teacher)->post('/exams', $data)->assertSessionHasErrors('sections');
+        $data['type'] = 'class_test';
+        $data['name'] = 'Listening practice';
+        $this->post('/exams', ['sections' => []] + $data)->assertSessionHasErrors('sections');
+        $this->post('/exams', $data)->assertSessionHasNoErrors();
+        $exam = BatchExam::sole();
+        $this->assertSame(BatchExam::SECTIONS[0], $exam->sections()->sole()->name);
+        $this->get(route('exams.show', $exam))->assertOk()->assertSee('Class Test')->assertDontSee('Schreiben');
+        $this->post(route('exams.results.store', $exam), ['student_id' => $student->id,
+            'marks' => $this->marksFor($exam, 18)])->assertSessionHasNoErrors();
+        $result = StudentExamResult::sole();
+        $this->assertTrue($result->overall_passed);
+        $this->actingAs($student)->get('/student/results')->assertOk()->assertSee('Listening practice')->assertSee('18 / 25')->assertDontSee('Schreiben');
+        $this->actingAs($admin)->get(route('exams.show', $exam))->assertOk()->assertDontSee('Issue certificate');
+        $this->post('/certificates', ['student_id' => $student->id, 'student_exam_result_id' => $result->id,
+            'student_name' => $student->name, 'level' => 'A1', 'completion_date' => today()->toDateString()])
+            ->assertSessionHasErrors('student_exam_result_id');
+        $this->put(route('exams.update', $exam), $this->creationPayload($batch))->assertSessionHasErrors('sections');
+        $this->assertDatabaseCount('student_certificates', 0);
+    }
+
+    public function test_ungraded_exam_can_be_reduced_to_a_single_retake_section(): void
+    {
+        $batch = $this->batch();
+        $exam = $this->examWithSections($batch);
+        $data = $this->creationPayload($batch);
+        $data['type'] = 'retake';
+        $data['sections'] = [3 => $data['sections'][3]];
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->put(route('exams.update', $exam), $data)->assertSessionHasNoErrors();
+        $this->assertSame('Sprechen', $exam->sections()->sole()->name);
+        $this->get(route('exams.edit', $exam))->assertOk()->assertSee('data-exam-skill', false);
+    }
+
+    public function test_private_audio_and_papers_are_released_individually_to_the_correct_batch(): void
+    {
+        Storage::fake('local');
+        $teacher = User::factory()->create(['role' => 'teacher']);
+        $other = User::factory()->create(['role' => 'teacher']);
+        $student = User::factory()->create(['role' => 'student']);
+        $outsider = User::factory()->create(['role' => 'student']);
+        $batch = $this->batch($teacher);
+        $enrollment = $this->enroll($batch, $student);
+        $foreign = $this->batch($other);
+        $this->enroll($foreign, $outsider);
+        $this->actingAs($teacher)->post('/exams', $this->creationPayload($batch) + ['materials' => [
+            'audio' => [UploadedFile::fake()->create('listen.mp3', 40, 'audio/mpeg')],
+            'key' => [UploadedFile::fake()->create('secret-key.pdf', 10, 'application/pdf')],
+        ]])->assertSessionHasNoErrors();
+        $exam = BatchExam::sole();
+        $audio = $exam->materials()->where('category', 'audio')->sole();
+        $key = $exam->materials()->where('category', 'key')->sole();
+        $url = route('exams.materials.file', $audio);
+        $visibility = route('exams.materials.visibility', $audio);
+        Storage::disk('local')->assertExists($audio->path);
+        $this->get(route('exams.show', $exam))->assertOk()->assertSee('secret-key.pdf')->assertSee('<audio', false);
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'audio/mpeg');
+        $this->actingAs($student)->get('/student/results')->assertOk()->assertDontSee('listen.mp3')->assertDontSee('secret-key.pdf');
+        $this->get($url)->assertForbidden();
+        $this->patch($visibility, ['release' => 1])->assertForbidden();
+        $this->actingAs($other)->get($url)->assertForbidden();
+        $this->patch($visibility, ['release' => 1])->assertForbidden();
+        $this->post(route('exams.materials.store', $exam), ['materials' => ['paper' => [
+            UploadedFile::fake()->create('other.pdf', 10, 'application/pdf')]]])->assertForbidden();
+        $this->actingAs($teacher)->patch($visibility, ['release' => 1])->assertSessionHasNoErrors();
+        $this->actingAs($outsider)->get($url)->assertForbidden();
+        $this->actingAs($student)->get('/student/results')->assertOk()->assertSee('listen.mp3')->assertDontSee('secret-key.pdf');
+        $this->get($url.'?download=1')->assertDownload('listen.mp3');
+        $this->get(route('exams.materials.file', $key))->assertForbidden();
+        app(ExamGradingService::class)->saveStudentResult($exam, $student->id, $this->marksFor($exam, 20), $teacher);
+        $this->get('/student/results')->assertOk()->assertSee('listen.mp3')->assertDontSee('secret-key.pdf');
+        $enrollment->update(['status' => 'dropped']);
+        $this->get($url)->assertForbidden();
+        $this->get('/student/results')->assertDontSee('listen.mp3');
+        $enrollment->update(['status' => 'completed']);
+        $this->get($url)->assertOk();
+        $this->actingAs($teacher)->patch($visibility, ['release' => 0])->assertSessionHasNoErrors();
+        $this->actingAs($student)->get($url)->assertForbidden();
+    }
+
+    public function test_wav_player_supports_seeking_and_checks_the_current_teacher(): void
+    {
+        Storage::fake('local');
+        $teacher = User::factory()->create(['role' => 'teacher']);
+        $replacement = User::factory()->create(['role' => 'teacher']);
+        $batch = $this->batch($teacher);
+        $exam = $this->examWithSections($batch);
+        $wav = 'RIFF'.pack('V', 836).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8).'data'.pack('V', 800).str_repeat(chr(128), 800);
+        $this->actingAs($teacher)->post(route('exams.materials.store', $exam), ['materials' => ['audio' => [
+            UploadedFile::fake()->createWithContent('listening.wav', $wav)]]])->assertSessionHasNoErrors();
+        $url = route('exams.materials.file', $exam->materials()->sole());
+        $this->get($url, ['Range' => 'bytes=0-43'])->assertStatus(206)->assertHeader('Content-Range', 'bytes 0-43/844');
+        $batch->update(['teacher_id' => $replacement->id]);
+        $this->get($url)->assertForbidden();
+        $this->actingAs($replacement)->get($url)->assertOk();
+    }
+
+    public function test_exam_file_validation_blocks_invalid_audio_and_batch_changes_with_materials(): void
+    {
+        Storage::fake('local');
+        $batch = $this->batch();
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->post('/exams', $this->creationPayload($batch) + [
+            'materials' => ['audio' => [UploadedFile::fake()->create('script.mp3', 5, 'text/plain')]],
+        ])->assertSessionHasErrors('materials.audio.0');
+        $this->assertDatabaseCount('batch_exams', 0);
+        $exam = $this->examWithSections($batch);
+        $this->post(route('exams.materials.store', $exam), ['materials' => ['paper' => [
+            UploadedFile::fake()->create('paper.pdf', 10, 'application/pdf')]]])->assertSessionHasNoErrors();
+        $this->put(route('exams.update', $exam), $this->creationPayload($this->batch()))->assertSessionHasErrors('batch_id');
+        $this->assertSame($batch->id, $exam->fresh()->batch_id);
     }
 
     private function creationPayload(Batch $batch): array

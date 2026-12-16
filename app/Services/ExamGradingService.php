@@ -18,7 +18,20 @@ class ExamGradingService
      */
     public function saveStudentResult(BatchExam $exam, int $studentId, array $sectionMarks, User $actor): StudentExamResult
     {
-        $exam->loadMissing('sections');
+        return DB::transaction(function () use ($exam, $studentId, $sectionMarks, $actor) {
+            $locked = BatchExam::lockForUpdate()->findOrFail($exam->id);
+            $batch = $locked->batch()->lockForUpdate()->firstOrFail();
+            abort_if($actor->isTeacher() && $batch->teacher_id !== $actor->id, 403);
+            if ($locked->batch_id !== $exam->batch_id || array_diff(array_keys($sectionMarks), $locked->sections->modelKeys())) {
+                throw ValidationException::withMessages(['marks' => 'Check the exam batch and selected sections before saving.']);
+            }
+
+            return $this->grade($locked, $studentId, $sectionMarks, $actor);
+        });
+    }
+
+    private function grade(BatchExam $exam, int $studentId, array $sectionMarks, User $actor): StudentExamResult
+    {
 
         if ($exam->sections->isEmpty()) {
             throw ValidationException::withMessages([
@@ -50,36 +63,34 @@ class ExamGradingService
             }
         }
 
-        return DB::transaction(function () use ($exam, $studentId, $actor, $newOverall, $computed) {
-            // Lock the existing result row so the guard's check and the write are atomic.
-            $existing = StudentExamResult::where('batch_exam_id', $exam->id)
-                ->where('student_id', $studentId)->lockForUpdate()->first();
+        // Lock the existing result row so the guard's check and the write are atomic.
+        $existing = StudentExamResult::where('batch_exam_id', $exam->id)
+            ->where('student_id', $studentId)->lockForUpdate()->first();
 
-            if ($existing && $existing->overall_passed && ! $newOverall) {
-                $liveCert = $existing->certificate()->whereNull('revoked_at')->first();
-                if ($liveCert) {
-                    throw ValidationException::withMessages([
-                        'marks' => "This result has certificate {$liveCert->certificate_number}. Revoke it before lowering the student below a pass.",
-                    ]);
-                }
+        if ($existing && $existing->overall_passed && ! $newOverall) {
+            $liveCert = $existing->certificate()->whereNull('revoked_at')->first();
+            if ($liveCert) {
+                throw ValidationException::withMessages([
+                    'marks' => "This result has certificate {$liveCert->certificate_number}. Revoke it before lowering the student below a pass.",
+                ]);
             }
+        }
 
-            $result = StudentExamResult::updateOrCreate(
-                ['batch_exam_id' => $exam->id, 'student_id' => $studentId],
-                ['overall_passed' => $newOverall, 'graded_by' => $actor->id, 'graded_at' => now()],
+        $result = StudentExamResult::updateOrCreate(
+            ['batch_exam_id' => $exam->id, 'student_id' => $studentId],
+            ['overall_passed' => $newOverall, 'graded_by' => $actor->id, 'graded_at' => now()],
+        );
+
+        foreach ($computed as $sectionId => [$marks, $passed]) {
+            $result->sectionMarks()->updateOrCreate(
+                ['exam_section_id' => $sectionId],
+                ['marks_obtained' => $marks, 'passed' => $passed],
             );
+        }
 
-            foreach ($computed as $sectionId => [$marks, $passed]) {
-                $result->sectionMarks()->updateOrCreate(
-                    ['exam_section_id' => $sectionId],
-                    ['marks_obtained' => $marks, 'passed' => $passed],
-                );
-            }
+        AuditLog::create(['actor_id' => $actor->id, 'action' => 'exam.result_graded',
+            'subject_type' => 'student_exam_result', 'subject_id' => $result->id, 'changes' => []]);
 
-            AuditLog::create(['actor_id' => $actor->id, 'action' => 'exam.result_graded',
-                'subject_type' => 'student_exam_result', 'subject_id' => $result->id, 'changes' => []]);
-
-            return $result;
-        });
+        return $result;
     }
 }

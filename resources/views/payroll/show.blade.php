@@ -22,7 +22,8 @@
         <div class="pad-panel">
             <div class="finance-row"><span>Type</span><strong>{{ $due->kind === 'salary' ? 'Monthly salary' : 'Per student (batch)' }}</strong></div>
             @if($due->kind === 'batch')
-                <div class="finance-row"><span>Students</span><strong>{{ $due->student_count }} × {{ currency_format($due->rate) }}</strong></div>
+                <div class="finance-row"><span>Students</span><strong>{{ $due->student_count }}</strong></div>
+                <div class="finance-row"><span>Base rate</span><strong>{{ currency_format($due->rate) }}</strong></div>
             @endif
             <div class="finance-row"><span>Amount</span><strong>{{ currency_format($due->amount) }}</strong></div>
             <div class="finance-row"><span>Paid</span><strong>{{ currency_format(\App\Support\Money::decimal($due->paidMinor())) }}</strong></div>
@@ -52,18 +53,43 @@
                     <p class="page-subtitle mb-0">This due is fully paid.</p>
                 @endif
                 @if(! $due->payouts->contains(fn ($payout) => ! $payout->reversal))
-                    <form method="post" action="{{ route('payroll.void', $due) }}" class="mt-4" data-confirm="Void this due? It can be generated again afterwards.">
+                    <form method="post" action="{{ route('payroll.void', $due) }}" class="mt-4" data-confirm="{{ $related->isNotEmpty() ? 'Void all teacher shares for this batch?' : 'Void this due?' }}">
                         @csrf
                         <label class="form-label" for="void_reason">Void reason</label>
                         <div class="d-flex gap-2"><input class="form-control" id="void_reason" name="reason" minlength="5" maxlength="1000" required>
                             <button class="btn btn-outline-danger text-nowrap">Void due</button></div>
-                        <p class="form-text">Use this when the amount or month was wrong, then generate it again.</p>
+                        <p class="form-text">{{ $related->isNotEmpty() ? 'Voiding affects every share of this batch. Reverse all posted payouts first.' : 'Use this when the amount or month was wrong, then generate it again.' }}</p>
                     </form>
                 @endif
             </div>
         </section>
     @endif
 </div>
+@if($isAdmin && $due->batch_calculation)
+    <section class="panel mb-4" aria-labelledby="calculation-heading">
+        <div class="panel-heading"><h2 id="calculation-heading">Earnings breakdown</h2></div>
+        @if($related->isNotEmpty())
+            <div class="pad-panel">Other teacher shares
+                @foreach($related as $share)
+                    <a class="ms-2" href="{{ route('payroll.show', $share) }}">{{ $share->teacher->name }} ({{ currency_format($share->amount) }})</a>
+                @endforeach
+            </div>
+        @endif
+        <div class="table-responsive"><table class="table list-table">
+            <thead><tr><th>Student</th><th>Pay basis</th><th>Classes taught</th><th class="num">Earning</th></tr></thead>
+            <tbody>
+            @foreach($due->batch_calculation['lines'] as $line)
+                <tr>
+                    <td>{{ $students->get($line['enrollment'])?->student?->name ?? 'Admission #'.$line['enrollment'] }}</td>
+                    <td>@if($line['withdrawn'])Withdrawn &middot; {{ currency_format(\App\Support\Money::decimal($line['paid'])) }} of {{ currency_format(\App\Support\Money::decimal($line['fee'])) }} collected @else Full rate @endif</td>
+                    <td>{{ $line['total_classes'] ? $line['classes'].' / '.$line['total_classes'] : 'Single teacher (no class records)' }}</td>
+                    <td class="num">{{ currency_format($line['amount']) }}</td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table></div>
+    </section>
+@endif
 <section class="panel" aria-labelledby="payouts-heading">
     <div class="panel-heading"><h2 id="payouts-heading">Payouts</h2></div>
     <div class="table-responsive"><table class="table list-table">

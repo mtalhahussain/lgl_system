@@ -8,6 +8,7 @@ use App\Models\ClassSession;
 use App\Models\Course;
 use App\Models\TeacherDue;
 use App\Models\User;
+use App\Services\BatchPayrollCalculator;
 use App\Services\NotificationService;
 use App\Services\SalaryCalculatorService;
 use App\Support\ListQuery;
@@ -175,6 +176,7 @@ class TeacherController extends Controller
                 Rule::exists('users', 'id')->where('role', 'teacher')->where('is_active', true)],
             'reason' => 'nullable|string|max:500',
             'deactivate' => 'sometimes|boolean',
+            'effective_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
         ]);
         $deactivate = $request->boolean('deactivate');
 
@@ -188,11 +190,12 @@ class TeacherController extends Controller
                 throw ValidationException::withMessages(['new_teacher_id' => 'This teacher has no active or upcoming batches to reassign.']);
             }
             foreach ($batches as $batch) {
+                $handover = BatchPayrollCalculator::handover($batch, $newTeacher->id, $data['effective_date'] ?? null, true);
                 $before = $batch->teacher_id;
                 $batch->update(['teacher_id' => $newTeacher->id]);
                 AuditLog::create(['actor_id' => auth()->id(), 'action' => 'batch.teacher_reassigned',
                     'subject_type' => 'batch', 'subject_id' => $batch->id,
-                    'changes' => ['before' => ['teacher_id' => $before], 'after' => ['teacher_id' => $newTeacher->id],
+                    'changes' => $handover + ['before' => ['teacher_id' => $before], 'after' => ['teacher_id' => $newTeacher->id],
                         'from_teacher' => $leaving->name, 'to_teacher' => $newTeacher->name, 'reason' => $data['reason'] ?? null]]);
             }
             if ($deactivate) {

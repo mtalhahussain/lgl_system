@@ -18,7 +18,7 @@
                 <td>{{ $exam->batch->name }}</td>
                 <td>{{ $exam->batch->course->level }}</td>
                 <td>{{ $exam->exam_date->format('d M Y') }}</td>
-                <td>{{ ucfirst($exam->type) }}</td>
+                <td>{{ \App\Models\BatchExam::TYPES[$exam->type] ?? ucfirst($exam->type) }}</td>
                 <td class="d-print-none"><a class="btn btn-outline-secondary btn-sm" href="{{ route('exams.show', $exam) }}">Open</a></td>
             </tr>
         @empty

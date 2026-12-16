@@ -76,6 +76,213 @@ class PayrollTest extends TestCase
             'enrollment_date' => today(), 'total_fee' => 10000, 'status' => $status]);
     }
 
+    private function taught(Batch $batch, int $daysAgo): \App\Models\ClassSession
+    {
+        return \App\Models\ClassSession::create(['batch_id' => $batch->id, 'session_date' => today()->subDays($daysAgo),
+            'start_time' => '09:00', 'end_time' => '10:00', 'topic' => 'Speaking', 'status' => 'completed',
+            'teaching_status' => 'taken', 'teaching_recorded_by' => $this->admin->id]);
+    }
+
+    public function test_completed_student_earns_full_rate_and_withdrawal_counts_only_net_level_payments(): void
+    {
+        $this->actingAs($this->admin);
+        $this->perStudent->update(['per_student_amount' => 5000]);
+        $batch = $this->batch($this->perStudent, 'completed');
+        $this->enroll($batch, 'completed');
+        $this->enroll($batch, 'dropped');
+        $this->enroll($batch, 'transferred');
+        $batch->enrollments()->update(['paid_amount' => 5000]);
+        $withdrawn = $batch->enrollments()->where('status', 'dropped')->sole();
+        $withdrawn->update(['discount_amount' => 2000, 'refunded_amount' => 1000, 'dropout_date' => today()]);
+        $this->post('/payroll/batches', ['batch_id' => $batch->id])->assertSessionHasNoErrors();
+        $due = TeacherDue::sole();
+        $this->assertSame('7500.00', $due->amount);
+        $this->assertSame(['5000.00', '2500.00'], array_column($due->batch_calculation['lines'], 'amount'));
+        $this->get(route('payroll.show', $due))->assertOk()->assertSee('Earnings breakdown')->assertSee($withdrawn->student->name);
+        $this->actingAs($this->perStudent)->get(route('payroll.show', $due))->assertOk()->assertDontSee('Earnings breakdown')->assertDontSee($withdrawn->student->name);
+        $withdrawn->update(['paid_amount' => 7000]);
+        $this->actingAs($this->admin)->postJson("/payroll/dues/{$due->id}/payouts", $this->payload(['amount' => 100]))
+            ->assertUnprocessable()->assertJsonValidationErrors('amount');
+        $this->assertDatabaseCount('teacher_payouts', 0);
+    }
+
+    public function test_transfer_splits_classes_and_credits_early_withdrawal_only_to_the_first_teacher(): void
+    {
+        $this->actingAs($this->admin);
+        $this->perStudent->update(['per_student_amount' => 5000]);
+        $next = User::factory()->create(['role' => 'teacher', 'is_active' => true, 'salary_type' => 'per_student', 'per_student_amount' => 5000]);
+        $batch = $this->batch($this->perStudent);
+        $this->enroll($batch, 'completed');
+        $this->enroll($batch, 'dropped');
+        $batch->enrollments()->update(['enrollment_date' => today()->subDays(10), 'paid_amount' => 5000]);
+        $batch->enrollments()->where('status', 'dropped')->update(['dropout_date' => today()->subDays(2)]);
+        $this->taught($batch, 5);
+        $this->taught($batch, 3);
+        $this->post(route('teachers.reassign', $this->perStudent), ['new_teacher_id' => $next->id, 'deactivate' => 1])->assertSessionHasNoErrors();
+        $this->taught($batch->refresh(), 0);
+        $batch->update(['status' => 'completed']);
+        $this->post('/payroll/batches', ['batch_id' => $batch->id])->assertSessionHasNoErrors();
+        $first = TeacherDue::whereTeacherId($this->perStudent->id)->sole();
+        $second = TeacherDue::whereTeacherId($next->id)->sole();
+        $this->assertSame(['3333.33', '2500.00'], array_column($first->batch_calculation['lines'], 'amount'));
+        $this->assertSame('5833.33', $first->amount);
+        $this->assertSame('1666.67', $second->amount);
+        $this->get(route('payroll.show', $first))->assertOk()->assertSee($next->name)->assertSee('2 / 3');
+        $this->postJson('/payroll/batches', ['batch_id' => $batch->id])->assertUnprocessable();
+        $this->post("/payroll/dues/{$second->id}/payouts", $this->payload(['amount' => '100']))->assertSessionHasNoErrors();
+        $this->postJson("/payroll/dues/{$first->id}/void", ['reason' => 'Recalculate batch shares'])->assertUnprocessable();
+        $this->assertSame(2, TeacherDue::open()->count());
+    }
+
+    public function test_teacher_edit_preserves_previous_classes_and_monthly_replacement_gets_no_extra_due(): void
+    {
+        $this->actingAs($this->admin);
+        $batch = $this->batch($this->perStudent);
+        $this->enroll($batch, 'completed');
+        $batch->enrollments()->update(['enrollment_date' => today()->subWeek()]);
+        $session = $this->taught($batch, 3);
+        // Simulate a historical session before attribution was stored.
+        \App\Models\ClassSession::whereKey($session->id)->update(['taught_by' => null]);
+        $batch->update(['teacher_id' => $this->salaried->id, 'status' => 'completed']);
+        AuditLog::create(['action' => 'batch.updated', 'subject_type' => 'batch', 'subject_id' => $batch->id,
+            'actor_id' => $this->admin->id, 'changes' => ['before' => ['teacher_id' => $this->perStudent->id], 'after' => ['teacher_id' => $this->salaried->id]]]);
+        $this->taught($batch, 0);
+        $this->get('/payroll')->assertOk()->assertSee('>'.$batch->name.'</option>', false);
+        $this->post('/payroll/batches', ['batch_id' => $batch->id])->assertSessionHasNoErrors();
+        $this->assertSame('750.00', TeacherDue::sole()->amount);
+        $this->assertSame($this->perStudent->id, TeacherDue::sole()->teacher_id);
+    }
+
+    public function test_withdrawal_recalculates_even_when_the_number_of_paid_students_is_unchanged(): void
+    {
+        $this->actingAs($this->admin);
+        $batch = $this->batch($this->perStudent, 'completed');
+        $this->enroll($batch, 'active');
+        $row = $batch->enrollments()->sole();
+        $row->update(['paid_amount' => 5000]);
+        $this->post('/payroll/batches', ['batch_id' => $batch->id])->assertSessionHasNoErrors();
+        $this->assertSame('1500.00', TeacherDue::sole()->amount);
+        $this->patch("/enrollments/{$row->id}/withdraw", ['dropout_reason' => 'Left the course'])->assertSessionMissing('warning');
+        $this->assertSame('750.00', TeacherDue::open()->sole()->amount);
+        $this->assertSame(1, TeacherDue::whereNotNull('voided_at')->count());
+    }
+
+    public function test_reassigned_batch_without_class_records_does_not_guess_the_split(): void
+    {
+        $this->actingAs($this->admin);
+        $batch = $this->batch($this->perStudent);
+        $this->enroll($batch, 'completed');
+        $this->post(route('teachers.reassign', $this->perStudent), ['new_teacher_id' => $this->salaried->id])->assertSessionHasNoErrors();
+        $batch->update(['status' => 'completed']);
+        $this->postJson('/payroll/batches', ['batch_id' => $batch->id])->assertUnprocessable()->assertJsonValidationErrors('batch_id');
+        $this->assertDatabaseCount('teacher_dues', 0);
+    }
+
+    public function test_dated_offboarding_splits_only_at_completion_and_keeps_original_class_records(): void
+    {
+        $this->actingAs($this->admin);
+        $next = User::factory()->create(['role' => 'teacher', 'is_active' => true, 'salary_type' => 'per_student', 'per_student_amount' => 1500]);
+        $batch = $this->batch($this->perStudent);
+        $upcoming = $this->batch($this->perStudent, 'upcoming');
+        $this->enroll($batch, 'active');
+        $batch->enrollments()->update(['enrollment_date' => today()->subDays(10)]);
+        $this->taught($batch, 6);
+        $onDate = $this->taught($batch, 3);
+        $today = $this->taught($batch, 0);
+        $this->get(route('teachers.show', $this->perStudent))->assertOk()->assertSee('Teacher change effective date');
+        $data = ['new_teacher_id' => $next->id, 'deactivate' => 1];
+        $this->post(route('teachers.reassign', $this->perStudent), ['effective_date' => today()->addDay()->toDateString()] + $data)
+            ->assertSessionHasErrors('effective_date');
+        $this->assertSame($this->perStudent->id, $batch->fresh()->teacher_id);
+        $this->post(route('teachers.reassign', $this->perStudent), ['effective_date' => today()->subDays(3)->toDateString()] + $data)
+            ->assertSessionHasNoErrors();
+        $this->assertSame($next->id, $upcoming->fresh()->teacher_id);
+        $this->assertSame($this->perStudent->id, $onDate->fresh()->taught_by);
+        $this->assertSame($this->perStudent->id, $today->fresh()->taught_by);
+        $this->assertDatabaseCount('teacher_dues', 0);
+        $this->get(route('batches.show', $batch))->assertOk()->assertSee('Teacher history')->assertSee(today()->subDays(3)->format('d M Y'));
+        $this->postJson('/payroll/batches', ['batch_id' => $batch->id])->assertUnprocessable();
+        $batch->update(['status' => 'completed']);
+        $this->post('/payroll/batches', ['batch_id' => $batch->id])->assertSessionHasNoErrors();
+        $this->assertSame('500.00', TeacherDue::whereTeacherId($this->perStudent->id)->sole()->amount);
+        $this->assertSame('1000.00', TeacherDue::whereTeacherId($next->id)->sole()->amount);
+    }
+
+    public function test_batch_edit_rejects_overlapping_teacher_dates_and_preserves_withdrawal_cutoff(): void
+    {
+        $this->actingAs($this->admin);
+        $next = User::factory()->create(['role' => 'teacher', 'is_active' => true, 'salary_type' => 'per_student', 'per_student_amount' => 1500]);
+        $batch = $this->batch($this->perStudent);
+        $this->enroll($batch, 'dropped');
+        $batch->enrollments()->update(['enrollment_date' => today()->subDays(15), 'dropout_date' => today()->subDays(4), 'paid_amount' => 5000]);
+        $this->taught($batch, 10);
+        $this->taught($batch, 5);
+        $this->taught($batch, 1);
+        $data = ['teacher_id' => $next->id, 'course_id' => $batch->course_id, 'original_teacher_id' => $this->perStudent->id,
+            'start_date' => $batch->start_date->toDateString(), 'end_date' => today()->addWeek()->toDateString(),
+            'effective_date' => today()->subDays(5)->toDateString(), 'max_students' => 20, 'meeting_platform' => 'in_person',
+            'schedule' => [['weekday' => 'mon', 'start' => '11:00', 'end' => '12:00']]];
+        $this->get(route('batches.edit', $batch))->assertOk()->assertSee('Teacher change effective date');
+        $this->put(route('batches.update', $batch), $data)->assertSessionHasNoErrors();
+        $this->put(route('batches.update', $batch), $data)->assertSessionHasErrors('teacher_id');
+        $this->put(route('batches.update', $batch), ['teacher_id' => $this->perStudent->id, 'original_teacher_id' => $next->id,
+            'effective_date' => today()->subDays(6)->toDateString()] + $data)->assertSessionHasErrors('effective_date');
+        $this->assertSame($next->id, $batch->fresh()->teacher_id);
+        $this->assertDatabaseCount('teacher_dues', 0);
+        $batch->update(['status' => 'completed']);
+        $this->post('/payroll/batches', ['batch_id' => $batch->id])->assertSessionHasNoErrors();
+        $this->assertSame(['375.00', '375.00'], TeacherDue::orderBy('id')->get()->pluck('amount')->all());
+    }
+
+    public function test_my_earnings_filters_and_totals_follow_the_teachers_own_batch_dues(): void
+    {
+        $first = $this->batch($this->perStudent, 'completed');
+        $first->update(['name' => 'Morning German']);
+        $second = $this->batch($this->perStudent, 'completed');
+        $course = $this->course->replicate();
+        $course->level = 'A2';
+        $course->save();
+        $second->update(['name' => 'Evening German', 'course_id' => $course->id]);
+        $other = User::factory()->create(['role' => 'teacher', 'is_active' => true, 'salary_type' => 'per_student', 'per_student_amount' => 3000]);
+        $foreign = $this->batch($other, 'completed');
+        $foreign->update(['name' => 'Other private batch']);
+        $this->actingAs($this->admin);
+        foreach ([$first, $second, $foreign] as $batch) {
+            $this->enroll($batch, 'completed');
+            $this->post('/payroll/batches', ['batch_id' => $batch->id])->assertSessionHasNoErrors();
+        }
+        $due = TeacherDue::whereBatchId($first->id)->sole();
+        $this->post("/payroll/dues/{$due->id}/payouts", $this->payload(['amount' => '500']))->assertSessionHasNoErrors();
+        $first->update(['teacher_id' => $other->id]);
+        $this->actingAs($this->perStudent)->get('/payroll')->assertOk()
+            ->assertSee('Morning German (A1)')->assertSee('Evening German (A2)')->assertDontSee('Other private batch')
+            ->assertViewHas('filters', fn ($filters) => array_column($filters, 'name') === ['batch_id', 'level', 'state'])
+            ->assertSee('Partially paid')->assertSee('Unpaid')->assertDontSee('Paid this month');
+        $this->get('/payroll?batch_id='.$first->id.'&year=2020&month=1&kind=salary')->assertOk()
+            ->assertViewHas('dues', fn ($dues) => $dues->total() === 1 && $dues->first()->is($due))
+            ->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [
+                currency_format('1500.00'), currency_format('500.00'), currency_format('1000.00'),
+            ]);
+        $this->get('/payroll?level=A2&state=due')->assertOk()
+            ->assertViewHas('dues', fn ($dues) => $dues->total() === 1 && $dues->first()->batch_id === $second->id);
+        $this->get('/payroll?state=partial')->assertOk()->assertViewHas('dues', fn ($dues) => $dues->total() === 1 && $dues->first()->is($due));
+        $this->get('/payroll?state=paid')->assertOk()->assertSee('No earnings match these filters.');
+        $this->get('/payroll?batch_id='.$foreign->id)->assertOk()->assertDontSee('Other private batch');
+    }
+
+    public function test_monthly_teacher_keeps_salary_cards_and_period_filters_even_with_assigned_batches(): void
+    {
+        $running = $this->batch($this->salaried);
+        $this->actingAs($this->salaried)->get('/payroll')->assertOk()
+            ->assertViewHas('filters', fn ($filters) => array_column($filters, 'name') === ['year', 'month', 'kind', 'state'])
+            ->assertViewHas('kpis', fn ($cards) => array_column($cards, 'label') === ['Dues', 'Outstanding', 'Paid this month'])
+            ->assertDontSee('filter_batch_id')->assertDontSee('filter_level')->assertSee('filter_year')->assertSee('filter_month')->assertSee('filter_kind');
+        $this->actingAs($this->admin)->post('/payroll/salaries', ['period' => now()->format('Y-m')])->assertSessionHasNoErrors();
+        $this->actingAs($this->salaried)->get('/payroll?year=2020&month=2')->assertOk()
+            ->assertDontSee('Salary '.now()->format('M Y'))->assertSee('Paid in Feb 2020');
+        $this->get('/payroll?batch_id='.$running->id)->assertOk()->assertSee('Salary '.now()->format('M Y'));
+    }
+
     private function payload(array $data = []): array
     {
         return array_merge(['amount' => '20000', 'method' => 'bank', 'reference' => 'TX-1', 'submission_key' => 'payout-key-0000000001'], $data);

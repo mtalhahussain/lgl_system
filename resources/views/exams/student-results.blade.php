@@ -16,11 +16,16 @@
                 <tbody>
                     @foreach($scheduledExams as $scheduledExam)
                         <tr>
-                            <td>{{ $scheduledExam->name }}</td>
+                            <td>{{ $scheduledExam->name }}
+                                <span class="cell-sub">{{ \App\Models\BatchExam::TYPES[$scheduledExam->type] ?? $scheduledExam->type }} &middot; {{ $scheduledExam->sections->pluck('name')->join(', ') }}</span>
+                            </td>
                             <td>{{ $scheduledExam->batch->name }} <span class="cell-sub">{{ $scheduledExam->batch->course->name }} ({{ $scheduledExam->batch->course->level }})</span></td>
                             <td>{{ $scheduledExam->exam_date->format('d M Y') }}</td>
                             <td><span class="badge bg-secondary">Scheduled</span></td>
                         </tr>
+                        @if($scheduledExam->materials->isNotEmpty())
+                            <tr><td colspan="4">@include('exams.files', ['files' => $scheduledExam->materials, 'manage' => false])</td></tr>
+                        @endif
                     @endforeach
                 </tbody>
             </table>
@@ -34,7 +39,7 @@
 @foreach($results as $result)
     <section class="panel mt-3 pad-compact">
         <div class="d-flex justify-content-between align-items-center">
-            <div><strong>{{ $result->batchExam->name }}</strong><span class="cell-sub">{{ $result->batchExam->batch->name }} &middot; Level {{ $result->batchExam->batch->course->level }} &middot; {{ $result->batchExam->exam_date->format('d M Y') }}</span></div>
+            <div><strong>{{ $result->batchExam->name }}</strong><span class="cell-sub">{{ \App\Models\BatchExam::TYPES[$result->batchExam->type] ?? $result->batchExam->type }} &middot; {{ $result->batchExam->batch->name }} &middot; Level {{ $result->batchExam->batch->course->level }} &middot; {{ $result->batchExam->exam_date->format('d M Y') }}</span></div>
             <span class="badge {{ $result->overall_passed ? 'bg-success' : 'bg-danger' }}">{{ $result->overall_passed ? 'Passed' : 'Failed' }}</span>
         </div>
         <div class="table-responsive mt-2"><table class="table mb-0">
@@ -49,6 +54,7 @@
             @endforeach
             </tbody>
         </table></div>
+        @include('exams.files', ['files' => $result->batchExam->materials, 'manage' => false])
         @if($result->activeCertificate)
             <a class="btn btn-outline-success btn-sm mt-2" href="{{ route('certificates.print', $result->activeCertificate) }}" target="_blank" rel="noopener">View certificate</a>
         @endif

@@ -31,19 +31,31 @@ class PayrollController extends Controller
     {
         $user = $request->user();
         $isAdmin = $user->isAdmin();
+        $batchPay = $user->isTeacher() && $user->salary_type === 'per_student';
+        // Include earlier teaching shares even after another teacher takes over the batch.
+        $earningBatches = $batchPay ? Batch::with('course:id,level')
+            ->where(fn ($query) => $query->where('teacher_id', $user->id)
+                ->orWhereIn('id', TeacherDue::select('batch_id')->where('teacher_id', $user->id)->where('kind', 'batch')))
+            ->orderByDesc('end_date')->orderBy('name')->get(['id', 'name', 'course_id']) : collect();
+        $levels = $earningBatches->pluck('course.level')->filter()->unique()->sort()->mapWithKeys(fn ($level) => [$level => $level]);
         $teachers = $isAdmin ? User::whereIn('role', User::PAID_ROLES)->orderBy('name')->pluck('name', 'id') : collect();
         $kinds = ['salary' => 'Salary', 'batch' => 'Per student (batch)'];
-        $states = ['outstanding' => 'Outstanding', 'paid' => 'Fully paid', 'void' => 'Voided'];
+        $states = $batchPay ? ['due' => 'Unpaid', 'partial' => 'Partially paid', 'paid' => 'Fully paid', 'void' => 'Voided']
+            : ['outstanding' => 'Outstanding', 'paid' => 'Fully paid', 'void' => 'Voided'];
         $year = (int) $request->integer('year');
         $month = (int) $request->integer('month');
-        $hasPeriod = $year >= 2000 && $year <= 2100 && $month >= 1 && $month <= 12;
+        $hasPeriod = ! $batchPay && $year >= 2000 && $year <= 2100 && $month >= 1 && $month <= 12;
         $period = $hasPeriod ? sprintf('%04d-%02d', $year, $month) : null;
-        $list = ListQuery::for(TeacherDue::with(['teacher:id,name', 'batch:id,name', 'payouts.reversal'])
+        $list = ListQuery::for(TeacherDue::with(['teacher:id,name', 'batch:id,name,course_id,end_date', 'batch.course:id,level', 'payouts.reversal'])
             ->when(! $isAdmin, fn ($query) => $query->where('teacher_id', $user->id))
             ->when($period, fn ($query) => $query->where('period', $period)), $request)
             ->filter('teacher_id', fn ($query, $id) => $query->where('teacher_id', $id), $teachers->keys()->all())
-            ->filter('kind', fn ($query, $kind) => $query->where('kind', $kind), array_keys($kinds))
+            ->filter('kind', fn ($query, $kind) => $query->where('kind', $kind), $batchPay ? [] : array_keys($kinds))
+            ->filter('batch_id', fn ($query, $id) => $query->where('batch_id', $id), $earningBatches->pluck('id')->all())
+            ->filter('level', fn ($query, $level) => $query->whereHas('batch.course', fn ($course) => $course->where('level', $level)), $levels->keys()->all())
             ->filter('state', fn ($query, $state) => match ($state) {
+                'due' => $query->whereNull('voided_at')->whereRaw(self::PAID_SQL.' = 0'),
+                'partial' => $query->whereNull('voided_at')->whereRaw(self::PAID_SQL.' > 0')->whereRaw('teacher_dues.amount > '.self::PAID_SQL),
                 'void' => $query->whereNotNull('voided_at'),
                 'paid' => $query->whereNull('voided_at')->whereRaw('teacher_dues.amount <= '.self::PAID_SQL),
                 'outstanding' => $query->whereNull('voided_at')->whereRaw('teacher_dues.amount > '.self::PAID_SQL),
@@ -60,33 +72,53 @@ class PayrollController extends Controller
                 'Status' => fn ($due) => $due->state(), 'Created' => fn ($due) => $due->created_at?->toDateString()]);
         }
         $open = $list->totalsQuery()->whereNull('voided_at')->get();
-        $paidStart = $hasPeriod ? Carbon::create($year, $month, 1)->startOfMonth() : now()->startOfMonth();
-        $paidEnd = $hasPeriod ? $paidStart->copy()->endOfMonth() : null;
-        $paid = TeacherPayout::posted()->where('paid_at', '>=', $paidStart)
-            ->when($paidEnd, fn ($query) => $query->where('paid_at', '<=', $paidEnd))
-            ->when(! $isAdmin, fn ($query) => $query->whereHas('due', fn ($due) => $due->where('teacher_id', $user->id)))
-            ->pluck('amount')->sum(fn ($amount) => Money::minor((string) $amount));
-        $kpis = [['label' => 'Dues', 'value' => $list->counts()['total'], 'icon' => 'fa-file-invoice-dollar'],
-            ['label' => 'Outstanding', 'value' => currency_format(Money::decimal($open->sum(fn ($due) => $due->outstandingMinor()))), 'icon' => 'fa-wallet'],
-            ['label' => $hasPeriod ? 'Paid in '.$paidStart->format('M Y') : 'Paid this month',
-                'value' => currency_format(Money::decimal($paid)), 'icon' => 'fa-coins', 'note' => 'Excluding reversed payouts']];
-        $filters = array_values(array_filter([
-            $isAdmin ? ['name' => 'teacher_id', 'label' => 'Person', 'options' => $teachers] : null,
-            ['name' => 'year', 'label' => 'Year', 'options' => self::payrollYears()],
-            ['name' => 'month', 'label' => 'Month', 'options' => FeeController::MONTHS],
-            ['name' => 'kind', 'label' => 'Type', 'options' => $kinds],
-            ['name' => 'state', 'label' => 'Status', 'options' => $states],
-        ]));
+        if ($batchPay) {
+            $kpis = [
+                ['label' => 'Total earnings', 'value' => currency_format(Money::decimal($open->sum(fn ($due) => Money::minor($due->amount)))), 'icon' => 'fa-coins'],
+                ['label' => 'Paid', 'value' => currency_format(Money::decimal($open->sum(fn ($due) => $due->paidMinor()))), 'icon' => 'fa-check-circle'],
+                ['label' => 'Outstanding', 'value' => currency_format(Money::decimal($open->sum(fn ($due) => $due->outstandingMinor()))), 'icon' => 'fa-wallet'],
+            ];
+            $filters = [
+                ['name' => 'batch_id', 'label' => 'Batch', 'options' => $earningBatches->mapWithKeys(fn ($batch) => [
+                    $batch->id => $batch->name.' ('.$batch->course->level.')',
+                ])],
+                ['name' => 'level', 'label' => 'Level', 'options' => $levels],
+                ['name' => 'state', 'label' => 'Payment status', 'options' => $states],
+            ];
+        } else {
+            $paidStart = $hasPeriod ? Carbon::create($year, $month, 1)->startOfMonth() : now()->startOfMonth();
+            $paidEnd = $hasPeriod ? $paidStart->copy()->endOfMonth() : null;
+            $paid = TeacherPayout::posted()->where('paid_at', '>=', $paidStart)
+                ->when($paidEnd, fn ($query) => $query->where('paid_at', '<=', $paidEnd))
+                ->when(! $isAdmin, fn ($query) => $query->whereHas('due', fn ($due) => $due->where('teacher_id', $user->id)))
+                ->pluck('amount')->sum(fn ($amount) => Money::minor((string) $amount));
+            $kpis = [['label' => 'Dues', 'value' => $list->counts()['total'], 'icon' => 'fa-file-invoice-dollar'],
+                ['label' => 'Outstanding', 'value' => currency_format(Money::decimal($open->sum(fn ($due) => $due->outstandingMinor()))), 'icon' => 'fa-wallet'],
+                ['label' => $hasPeriod ? 'Paid in '.$paidStart->format('M Y') : 'Paid this month',
+                    'value' => currency_format(Money::decimal($paid)), 'icon' => 'fa-coins', 'note' => 'Excluding reversed payouts']];
+            $filters = array_values(array_filter([
+                $isAdmin ? ['name' => 'teacher_id', 'label' => 'Person', 'options' => $teachers] : null,
+                ['name' => 'year', 'label' => 'Year', 'options' => self::payrollYears()],
+                ['name' => 'month', 'label' => 'Month', 'options' => FeeController::MONTHS],
+                ['name' => 'kind', 'label' => 'Type', 'options' => $kinds],
+                ['name' => 'state', 'label' => 'Status', 'options' => $states],
+            ]));
+        }
         // Completed per-student batches not yet paid as a whole batch (monthly-paid batches show and explain on submit).
         $eligibleBatches = $isAdmin ? Batch::with(['teacher:id,name,per_student_amount'])
             ->withCount(['enrollments as finished_students' => fn ($query) => $query->whereIn('status', ['active', 'completed'])])
             ->where('status', 'completed')
-            ->whereHas('teacher', fn ($query) => $query->where('salary_type', 'per_student'))
+            ->where(fn ($q) => $q->whereHas('teacher', fn ($teacher) => $teacher->where('salary_type', 'per_student'))
+                ->orWhereHas('classSessions', fn ($classes) => $classes->where('status', 'completed')
+                    ->whereIn('taught_by', User::select('id')->where('salary_type', 'per_student')))
+                ->orWhereIn('id', \App\Models\AuditLog::select('subject_id')->where('subject_type', 'batch')
+                    ->whereIn('action', ['batch.teacher_reassigned', 'batch.updated'])
+                    ->whereIn('changes->before->teacher_id', User::select('id')->where('salary_type', 'per_student'))))
             ->whereNotIn('id', TeacherDue::whereNotNull('active_key')->where('kind', 'batch')->whereNull('period')->select('batch_id'))
             ->orderByDesc('end_date')->orderBy('name')->get(['id', 'name', 'teacher_id', 'course_id', 'end_date']) : collect();
 
         return view('payroll.index', ['dues' => $list->paginate(), 'kpis' => $kpis, 'filters' => $filters,
-            'isAdmin' => $isAdmin, 'eligibleBatches' => $eligibleBatches]);
+            'isAdmin' => $isAdmin, 'batchPay' => $batchPay, 'paymentStates' => $states, 'eligibleBatches' => $eligibleBatches]);
     }
 
     /** Year options for the payroll filter, drawn from the recorded due periods, newest first. */
@@ -104,7 +136,16 @@ class PayrollController extends Controller
         $this->authorizeDue($request->user(), $due);
         $due->load(['teacher:id,name,employee_id', 'batch:id,name', 'payouts.reversal']);
 
-        return view('payroll.show', ['due' => $due, 'methods' => PayrollService::METHODS]);
+        $students = $related = collect();
+        if ($request->user()->isAdmin() && $due->batch_calculation) {
+            $students = \App\Models\Enrollment::with('student:id,name')->whereIn('id', array_column($due->batch_calculation['lines'], 'enrollment'))->get()->keyBy('id');
+            if (! $due->voided_at && $due->batch_calculation['teachers'] > 1) {
+                $related = TeacherDue::open()->with('teacher:id,name')->where('batch_id', $due->batch_id)
+                    ->whereNull('period')->whereKeyNot($due->id)->get();
+            }
+        }
+
+        return view('payroll.show', ['due' => $due, 'methods' => PayrollService::METHODS, 'students' => $students, 'related' => $related]);
     }
 
     public function storeSalaries(Request $request, PayrollService $service)
@@ -121,7 +162,8 @@ class PayrollController extends Controller
         $data = $request->validate(['batch_id' => 'required|integer|exists:batches,id']);
         $due = $service->generateBatchDue((int) $data['batch_id'], $request->user());
 
-        return redirect()->route('payroll.show', $due)->with('success', 'Teacher earning generated for the completed batch.');
+        return redirect()->route('payroll.show', $due)->with('success', $due->batch_calculation['teachers'] > 1
+            ? 'Earnings generated for '.$due->batch_calculation['teachers'].' teachers.' : 'Teacher earning generated for the completed batch.');
     }
 
     public function void(Request $request, TeacherDue $due, PayrollService $service)

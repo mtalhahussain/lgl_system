@@ -46,6 +46,18 @@ class ClassSession extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        // A later teacher reassignment must not move credit for a class already taught.
+        static::saving(function (self $session) {
+            if (! $session->taught_by && $session->isDirty(['status', 'teaching_status', 'teaching_started_at'])
+                && ($session->status === 'completed' || $session->teaching_status === 'taken' || $session->teaching_started_at)) {
+                $batch = Batch::lockForUpdate()->findOrFail($session->batch_id);
+                $session->taught_by = \App\Services\BatchPayrollCalculator::teacherAtSession($batch, $session);
+            }
+        });
+    }
+
     // Relationships
     public function batch()
     {

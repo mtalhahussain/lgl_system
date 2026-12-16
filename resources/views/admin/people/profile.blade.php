@@ -134,7 +134,7 @@
                         @if($otherTeachers->isEmpty())
                             <p class="text-muted mb-0">No other active teacher is available to receive these batches. Add or activate another teacher first.</p>
                         @else
-                            <p class="page-subtitle mb-14px">When this teacher leaves, move their {{ $openBatchCount }} active/upcoming {{ \Illuminate\Support\Str::plural('batch', $openBatchCount) }} to another teacher. Classes, sessions, attendance and future pay follow the new teacher; completed batches and past pay stay unchanged.</p>
+                            <p class="page-subtitle mb-14px">When this teacher leaves, move their {{ $openBatchCount }} active/upcoming {{ \Illuminate\Support\Str::plural('batch', $openBatchCount) }} to another teacher. Access changes on save. Completed batches and posted payments stay unchanged.</p>
                             @if(can_route('teachers.reassign'))<form method="post" action="{{ route('teachers.reassign', $person) }}" class="tw:flex tw:flex-col tw:gap-3">
                                 @csrf
                                 <div>
@@ -144,6 +144,9 @@
                                         @foreach($otherTeachers as $id => $name)<option value="{{ $id }}" @selected(old('new_teacher_id') == $id)>{{ $name }}</option>@endforeach
                                     </select>
                                 </div>
+                                @if($batches->where('status', 'ongoing')->isNotEmpty())
+                                    @include('partials.teacher-handover', ['earliest' => $batches->where('status', 'ongoing')->min('start_date')->toDateString(), 'bulk' => true])
+                                @endif
                                 <div>
                                     <label class="form-label" for="reassign_reason">Reason (optional)</label>
                                     <textarea class="form-control" id="reassign_reason" name="reason" rows="2" maxlength="500" placeholder="e.g. Teacher resigned">{{ old('reason') }}</textarea>

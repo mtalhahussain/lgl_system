@@ -342,6 +342,13 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class
         ->name('certificates.revoke')->middleware('role:admin');
 
     // Exam Routes
+    Route::post('/exams/{exam}/materials', [\App\Http\Controllers\ExamMaterialController::class, 'store'])
+        ->name('exams.materials.store')->middleware('role:admin,teacher');
+    Route::patch('/exam-materials/{material}/visibility', [\App\Http\Controllers\ExamMaterialController::class, 'visibility'])
+        ->name('exams.materials.visibility')->middleware('role:admin,teacher');
+    Route::get('/exam-materials/{material}', [\App\Http\Controllers\ExamMaterialController::class, 'file'])
+        ->name('exams.materials.file')->middleware('role:admin,teacher,student');
+
     Route::get('/exams', [ExamController::class, 'index'])
         ->name('exams.index')->middleware('role:admin,teacher');
     Route::get('/exams/create', [ExamController::class, 'create'])

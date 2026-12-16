@@ -8,6 +8,7 @@ use App\Models\ClassSession;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\User;
+use App\Services\BatchPayrollCalculator;
 use App\Services\BatchSessionScheduler;
 use App\Support\ListQuery;
 use Illuminate\Http\Request;
@@ -116,7 +117,12 @@ class BatchController extends Controller
         $upcoming = $sessions->filter(fn ($session) => $session->status === 'scheduled' && $session->session_date->gte(today()))->take(5);
         $held = $sessions->where('status', 'completed')->count();
 
-        return view('academic.batch', compact('batch', 'students', 'upcoming', 'held'));
+        $handovers = auth()->user()->isAdmin() ? BatchPayrollCalculator::changes($batch) : collect();
+        $teacherNames = $handovers->isEmpty() ? collect() : User::whereIn('id', $handovers->flatMap(fn ($log) => [
+            $log->changes['before']['teacher_id'] ?? null, $log->changes['after']['teacher_id'] ?? null,
+        ])->filter()->unique())->pluck('name', 'id');
+
+        return view('academic.batch', compact('batch', 'students', 'upcoming', 'held', 'handovers', 'teacherNames'));
     }
 
     public function edit(Batch $batch)
@@ -130,7 +136,11 @@ class BatchController extends Controller
     public function update(Request $request, Batch $batch)
     {
         [$data, $schedule] = $this->validatedBatch($request);
-        $created = DB::transaction(function () use ($batch, $data, $schedule) {
+        $change = $request->validate([
+            'effective_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
+            'original_teacher_id' => 'sometimes|integer',
+        ]);
+        $created = DB::transaction(function () use ($batch, $data, $schedule, $change) {
             $batch = Batch::lockForUpdate()->findOrFail($batch->id);
             if ((int) $data['course_id'] !== $batch->course_id && $batch->enrollments()->exists()) {
                 throw ValidationException::withMessages(['course_id' => 'An enrolled batch must keep its original course.']);
@@ -141,13 +151,22 @@ class BatchController extends Controller
             if ($batch->teacher_id && array_key_exists('teacher_id', $data) && $data['teacher_id'] === null) {
                 throw ValidationException::withMessages(['teacher_id' => 'Choose a replacement teacher for an assigned batch.']);
             }
+            if (isset($change['original_teacher_id']) && (int) $change['original_teacher_id'] !== $batch->teacher_id) {
+                throw ValidationException::withMessages(['teacher_id' => 'Teacher assignment changed. Reload this batch before editing.']);
+            }
+            $replacement = (int) ($data['teacher_id'] ?? $batch->teacher_id);
+            $handover = BatchPayrollCalculator::handover($batch, $replacement, $change['effective_date'] ?? null);
+            if (isset($change['effective_date']) && (! isset($handover['effective_date'])
+                || $change['effective_date'] < $data['start_date'] || $change['effective_date'] > $data['end_date'])) {
+                throw ValidationException::withMessages(['effective_date' => 'Choose a replacement for a running batch and a date within its schedule.']);
+            }
             $before = $batch->only(['teacher_id', 'max_students', 'status']);
             $batch->update($data);
             $this->saveSchedule($batch, $schedule);
             $batch->syncEnrollmentStatuses(auth()->id());
             AuditLog::create(['actor_id' => auth()->id(), 'action' => 'batch.updated',
                 'subject_type' => 'batch', 'subject_id' => $batch->id,
-                'changes' => ['before' => $before, 'after' => $batch->only(['teacher_id', 'max_students', 'status'])]]);
+                'changes' => $handover + ['before' => $before, 'after' => $batch->only(['teacher_id', 'max_students', 'status'])]]);
 
             return app(BatchSessionScheduler::class)->generate($batch, auth()->id());
         }, 3);

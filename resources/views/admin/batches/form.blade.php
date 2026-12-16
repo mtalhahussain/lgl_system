@@ -32,6 +32,12 @@
                     @if($optionalTeacher)<div class="form-text">Classes are scheduled when you assign a teacher.</div>@endif
                 </div>
             @endforeach
+            @if($batch?->teacher_id && $batch->status === 'ongoing')
+                <input type="hidden" name="original_teacher_id" value="{{ $batch->teacher_id }}">
+                <fieldset class="col-12" data-handover="{{ $batch->teacher_id }}" hidden disabled>
+                    @include('partials.teacher-handover', ['earliest' => $batch->start_date->toDateString(), 'bulk' => false])
+                </fieldset>
+            @endif
         </div>
     </div>
     <div class="form-section">

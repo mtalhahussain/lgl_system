@@ -41,6 +41,7 @@ class CertificateController extends Controller
 
         if ($request->filled('result')) {
             $result = StudentExamResult::with('batchExam.batch.course:id,level', 'student:id,name')
+                ->whereHas('batchExam', fn ($q) => $q->where('type', 'final'))
                 ->where('overall_passed', true)->find((int) $request->query('result'));
             if ($result) {
                 $preselect = [
@@ -66,7 +67,7 @@ class CertificateController extends Controller
         $data = $request->validate([
             'student_id' => ['required_with:student_exam_result_id', 'nullable', Rule::exists('users', 'id')->where('role', 'student')],
             'student_exam_result_id' => ['nullable', Rule::exists('student_exam_results', 'id')
-                ->where('overall_passed', true)],
+                ->where('overall_passed', true)->where(fn ($q) => $q->whereIn('batch_exam_id', \App\Models\BatchExam::select('id')->where('type', 'final')))],
             'student_name' => 'required|string|max:255',
             'relation' => ['nullable', Rule::in(array_keys(StudentCertificate::RELATIONS))],
             'father_name' => 'nullable|string|max:255',

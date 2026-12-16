@@ -1,5 +1,14 @@
 export function initBatchSchedule() {
     if (!document.getElementById('schedule-rows')) return;
+    const handover = document.querySelector('[data-handover]');
+    if (handover) {
+        const teacher = document.getElementById('teacher_id');
+        const toggleHandover = () => {
+            handover.hidden = handover.disabled = !teacher.value || teacher.value === handover.dataset.handover;
+        };
+        teacher.addEventListener('change', toggleHandover);
+        toggleHandover();
+    }
     var startDate = document.getElementById('start_date');
     var endDate = document.getElementById('end_date');
     function updateDateBounds() {

@@ -6,6 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class BatchExam extends Model
 {
+    public const TYPES = ['final' => 'Final', 'class_test' => 'Class Test', 'mid' => 'Midterm', 'retake' => 'Retake', 'other' => 'Other'];
+
+    public function materials()
+    {
+        return $this->hasMany(ExamMaterial::class)->orderBy('id');
+    }
+
     /** Fixed CEFR section names, in display order. */
     public const SECTIONS = ['Hören', 'Lesen', 'Schreiben', 'Sprechen'];
 

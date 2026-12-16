@@ -58,72 +58,84 @@ class PayrollService
         return ['salaries' => $this->generateSalaries($period, $actor)];
     }
 
-    /**
-     * One-time earning for a per-student teacher once the batch is completed, however long it ran:
-     * teacher rate x students who stayed to the end (active/completed enrollments; dropped/transferred excluded).
-     */
     public function generateBatchDue(int $batchId, User $actor): TeacherDue
     {
         $this->assertAdmin($actor);
         try {
             return DB::transaction(function () use ($batchId, $actor) {
                 $batch = Batch::lockForUpdate()->findOrFail($batchId);
-                $teacher = User::lockForUpdate()->find($batch->teacher_id);
-                $rate = Money::minor((string) ($teacher?->per_student_amount ?? '0'));
-                $count = $this->studentsInBatch($batch);
-                $error = match (true) {
-                    $batch->status !== 'completed' => 'Only completed batches can be paid. Pay is generated once the whole batch is finished.',
-                    $teacher?->role !== 'teacher' || $teacher->salary_type !== 'per_student' => 'The batch teacher is not paid per student.',
-                    $rate <= 0 => 'Set the teacher amount per student first.',
-                    $count === 0 => 'The batch has no students who completed it.',
-                    TeacherDue::where('active_key', 'batch:'.$batch->id)->exists() => 'This batch has already been paid.',
-                    TeacherDue::where('active_key', 'like', 'batch:'.$batch->id.':%')->exists() => 'This batch has earlier monthly earnings. Void them first to pay the whole batch.',
-                    default => null,
-                };
-                if ($error) {
-                    throw ValidationException::withMessages(['batch_id' => $error]);
+                if ($batch->status !== 'completed') {
+                    throw ValidationException::withMessages(['batch_id' => 'Only completed batches can be paid.']);
                 }
-                $due = TeacherDue::create(['teacher_id' => $batch->teacher_id, 'kind' => 'batch', 'period' => null, 'batch_id' => $batch->id,
-                    'student_count' => $count, 'rate' => Money::decimal($rate), 'amount' => Money::decimal($rate * $count),
-                    'active_key' => 'batch:'.$batch->id, 'created_by' => $actor->id, 'created_at' => now()]);
-                $this->audit($actor, 'teacher_due.created', $due, ['amount' => $due->amount, 'batch_id' => $batch->id, 'students' => $count]);
+                if (TeacherDue::open()->where('batch_id', $batchId)->where('kind', 'batch')->lockForUpdate()->first()) {
+                    throw ValidationException::withMessages(['batch_id' => 'This batch already has earnings. Review existing dues before generating again.']);
+                }
+                $calculator = app(BatchPayrollCalculator::class);
+                $rows = $calculator->inputs($batch);
+                $shares = $calculator->calculate($rows);
+                if (! $shares) {
+                    throw ValidationException::withMessages(['batch_id' => 'No eligible per-student earnings for this batch.']);
+                }
+                $first = null;
+                foreach ($shares as $id => $share) {
+                    $due = TeacherDue::create(['teacher_id' => $id, 'kind' => 'batch', 'period' => null, 'batch_id' => $batchId,
+                        'student_count' => count($share['lines']), 'rate' => Money::decimal($share['rate']), 'amount' => Money::decimal($share['amount']),
+                        'batch_calculation' => ['hash' => hash('sha256', json_encode($rows)), 'lines' => $share['lines'], 'teachers' => count($shares)],
+                        'active_key' => 'batch:'.$batchId.(count($shares) > 1 ? ':teacher:'.$id : ''),
+                        'created_by' => $actor->id, 'created_at' => now()]);
+                    $this->audit($actor, 'teacher_due.created', $due, ['amount' => $due->amount, 'batch_id' => $batchId,
+                        'teacher_id' => $id, 'students' => $due->student_count]);
+                    $first ??= $due;
+                }
 
-                return $due;
+                return $first;
             }, 3);
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['batch_id' => 'This batch has already been paid.']);
+            throw ValidationException::withMessages(['batch_id' => 'This batch already has earnings.']);
         }
     }
 
-    public function studentsInBatch(Batch $batch): int
+    private function batchDues(int $batchId)
     {
-        return $batch->enrollments()->whereIn('status', ['active', 'completed'])->count();
+        return TeacherDue::open()->where('batch_id', $batchId)->where('kind', 'batch')
+            ->whereNull('period')->orderBy('id')->lockForUpdate()->get();
     }
 
-    /**
-     * Keeps a per-student batch due in line with the students still in the batch after one leaves.
-     * Dues are immutable, so an unpaid due is voided and regenerated; a due with posted payouts is left
-     * unchanged and a warning is returned (reverse the payouts first to recalculate).
-     */
+    private function changed(Batch $batch, TeacherDue $due): bool
+    {
+        $rows = app(BatchPayrollCalculator::class)->inputs($batch);
+
+        return $batch->status !== 'completed' || ($due->batch_calculation
+            ? $due->batch_calculation['hash'] !== hash('sha256', json_encode($rows))
+            : count($rows) !== $due->student_count || collect($rows)->contains('withdrawn', true));
+    }
+
     public function refreshBatchDue(int $batchId, User $actor): ?string
     {
-        return DB::transaction(function () use ($batchId, $actor) {
-            $due = TeacherDue::lockForUpdate()->where('active_key', 'batch:'.$batchId)->first();
-            if (! $due || $this->studentsInBatch(Batch::findOrFail($batchId)) === $due->student_count) {
-                return null;
-            }
-            if ($due->payouts()->posted()->exists()) {
-                return 'Teacher pay for this batch was already paid for '.$due->student_count.' students. Reverse the payout in Payroll to recalculate it.';
-            }
-            $this->void($due, $actor, 'Recalculated automatically: students in the batch changed.');
-            try {
+        try {
+            return DB::transaction(function () use ($batchId, $actor) {
+                $batch = Batch::lockForUpdate()->findOrFail($batchId);
+                $dues = $this->batchDues($batchId);
+                if ($dues->isEmpty() || ! $this->changed($batch, $dues->first())) {
+                    return null;
+                }
+                if (! $actor->isAdmin()) {
+                    return 'Ask Admin to review payroll for this batch.';
+                }
+                if ($dues->contains(fn ($due) => $due->payouts()->posted()->exists())) {
+                    return 'Teacher pay already posted. Reverse the payouts in Payroll before recalculating this batch.';
+                }
+                $this->void($dues->first(), $actor, 'Recalculated automatically after enrollment changed.');
+                if (! app(BatchPayrollCalculator::class)->inputs($batch)) {
+                    return 'No eligible student earnings remain. Unpaid batch dues were voided.';
+                }
                 $this->generateBatchDue($batchId, $actor);
-            } catch (ValidationException $e) {
-                return 'Teacher pay for this batch was cancelled and not regenerated: '.collect($e->errors())->flatten()->first();
-            }
 
-            return null;
-        }, 3);
+                return null;
+            }, 3);
+        } catch (ValidationException $e) {
+            return 'Review batch payroll. '.collect($e->errors())->flatten()->first();
+        }
     }
 
     public function void(TeacherDue $due, User $actor, string $reason): TeacherDue
@@ -132,17 +144,24 @@ class PayrollService
         $this->assertReason($reason);
 
         return DB::transaction(function () use ($due, $actor, $reason) {
-            $due = TeacherDue::lockForUpdate()->findOrFail($due->id);
-            if ($due->voided_at) {
+            if ($due->kind === 'batch' && ! $due->period) {
+                Batch::lockForUpdate()->findOrFail($due->batch_id);
+                $group = $this->batchDues($due->batch_id);
+            } else {
+                $group = TeacherDue::open()->whereKey($due->id)->lockForUpdate()->get();
+            }
+            if (! $group->find($due->id)) {
                 throw ValidationException::withMessages(['due' => 'This due was already voided.']);
             }
-            if ($due->payouts()->posted()->exists()) {
-                throw ValidationException::withMessages(['due' => 'Reverse its payouts before voiding this due.']);
+            foreach ($group as $item) {
+                if ($item->payouts()->posted()->exists()) {
+                    throw ValidationException::withMessages(['due' => 'Reverse all related payouts before voiding these earnings.']);
+                }
+                $item->update(['active_key' => null, 'voided_at' => now(), 'voided_by' => $actor->id, 'void_reason' => trim($reason)]);
+                $this->audit($actor, 'teacher_due.voided', $item, [], trim($reason));
             }
-            $due->update(['active_key' => null, 'voided_at' => now(), 'voided_by' => $actor->id, 'void_reason' => trim($reason)]);
-            $this->audit($actor, 'teacher_due.voided', $due, [], trim($reason));
 
-            return $due;
+            return $group->find($due->id);
         }, 3);
     }
 
@@ -157,12 +176,17 @@ class PayrollService
 
         try {
             return DB::transaction(function () use ($dueId, $minor, $method, $key, $actor, $reference, $payload) {
+                $candidate = TeacherDue::findOrFail($dueId);
+                $batch = $candidate->batch_calculation ? Batch::lockForUpdate()->findOrFail($candidate->batch_id) : null;
                 $due = TeacherDue::lockForUpdate()->findOrFail($dueId);
                 if ($existing = $this->existingPayout($key, $payload)) {
                     return $existing;
                 }
                 if ($due->voided_at) {
                     throw ValidationException::withMessages(['amount' => 'This due was voided.']);
+                }
+                if ($batch && $this->changed($batch, $due)) {
+                    throw ValidationException::withMessages(['amount' => 'Class or student details changed. Reverse any payouts, then void and regenerate batch earnings.']);
                 }
                 $due->load(['payouts.reversal', 'teacher:id,name,employee_id', 'batch:id,name']);
                 if ($minor > $due->outstandingMinor()) {

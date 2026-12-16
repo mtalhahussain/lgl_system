@@ -9,9 +9,26 @@
 </div>
 
 <section class="panel pad-compact">
-    <div>{{ $exam->batch->name }} &middot; Level {{ $exam->batch->course->level }} &middot; {{ $exam->exam_date->format('d M Y') }} &middot; {{ ucfirst($exam->type) }}</div>
+    <div>{{ $exam->batch->name }} &middot; Level {{ $exam->batch->course->level }} &middot; {{ $exam->exam_date->format('d M Y') }} &middot; {{ \App\Models\BatchExam::TYPES[$exam->type] ?? ucfirst($exam->type) }}</div>
 </section>
 
+@if(can_route('exams.materials.file'))
+    <section class="panel mt-3 pad-compact">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <h2 class="h5 mb-0">Exam materials ({{ $exam->materials->count() }})</h2>
+            <span class="form-text">Only released files appear in My Result.</span>
+        </div>
+        @include('exams.files', ['files' => $exam->materials, 'manage' => true])
+        <details class="mt-2" @if($errors->has('materials') || $errors->has('materials.*')) open @endif>
+            <summary class="fw-semibold">Upload files</summary>
+            <form class="mt-3" method="post" action="{{ route('exams.materials.store', $exam) }}" enctype="multipart/form-data">
+                @csrf
+                @include('exams.uploads')
+                <button class="btn btn-primary mt-3">Upload privately</button>
+            </form>
+        </details>
+    </section>
+@endif
 <section class="panel mt-3">
     <div class="panel-heading"><h2 class="h5">Results</h2></div>
     <div class="table-responsive"><table class="table list-table align-middle">
@@ -44,7 +61,7 @@
                 </td>
                 <td class="d-print-none text-nowrap">
                     <button class="btn btn-primary btn-sm" type="submit" form="res-{{ $student->id }}">Save</button>
-                    @if($result && $result->overall_passed && can_route('certificates.store'))
+                    @if($result && $result->overall_passed && ($exam->type === 'final' || $result->activeCertificate) && can_route('certificates.store'))
                         @if($result->activeCertificate)
                             <a class="btn btn-outline-success btn-sm" href="{{ route('certificates.print', $result->activeCertificate) }}" target="_blank" rel="noopener">Cert {{ $result->activeCertificate->certificate_number }}</a>
                         @else

@@ -4,13 +4,17 @@
 @section('content')
 @php
     $action = $exam ? route('exams.update', $exam) : route('exams.store');
-    $sections = $exam ? $exam->sections : collect($sectionNames)->map(fn ($n) => (object) ['name' => $n, 'max_marks' => 25, 'passing_marks' => 15]);
+    $sections = collect($sectionNames)->map(fn ($name) => $exam?->sections->firstWhere('name', $name)
+        ?? (object) ['name' => $name, 'max_marks' => 25, 'passing_marks' => 15]);
+    $chosen = old('type', $exam?->type ?? 'final') === 'final' ? $sectionNames
+        : collect(old('sections', $exam?->sections?->toArray() ?? []))->pluck('name')->all();
     $skills = ['Hören' => 'Listening', 'Lesen' => 'Reading', 'Schreiben' => 'Writing', 'Sprechen' => 'Speaking'];
 @endphp
 <a class="back-link" href="{{ route('exams.index') }}"><i class="fas fa-arrow-left" aria-hidden="true"></i>Back to Exams</a>
 <x-list.header icon="fa-clipboard-list" :title="$exam ? 'Edit exam' : 'New exam'" eyebrow="Academics" subtitle="Choose a batch, set the exam date and define marks for each language skill." />
 
-<form class="panel form-panel" method="post" action="{{ $action }}">
+<form class="panel form-panel" method="post" action="{{ $action }}" enctype="multipart/form-data">
+    <template data-page-module="exam-form"></template>
     @csrf
     @if($exam) @method('PUT') @endif
     <div class="exam-form-grid">
@@ -38,7 +42,7 @@
                 <div class="col-sm-6">
                     <label class="form-label required" for="type">Type</label>
                     <select class="form-select @error('type') is-invalid @enderror" id="type" name="type" required>
-                        @foreach(['final' => 'Final', 'mid' => 'Midterm', 'retake' => 'Retake', 'other' => 'Other'] as $value => $label)
+                        @foreach(\App\Models\BatchExam::TYPES as $value => $label)
                             <option value="{{ $value }}" @selected(old('type', $exam->type ?? 'final') === $value)>{{ $label }}</option>
                         @endforeach
                     </select>
@@ -53,7 +57,7 @@
         </section>
         <section class="form-section" aria-labelledby="exam-sections-heading">
             <h2 class="form-section-title" id="exam-sections-heading">Section marks</h2>
-            <p class="form-section-note" id="section-marks-help">Set maximum and passing marks for each skill. Passing marks cannot exceed maximum marks.</p>
+            <p class="form-section-note" id="section-marks-help" data-skill-help>Select one or more skills. Final exams require all four.</p>
             @error('sections')<div class="text-danger small" role="alert">{{ $message }}</div>@enderror
             <div class="table-responsive">
                 <table class="table exam-section-table" aria-describedby="section-marks-help">
@@ -62,7 +66,10 @@
                     @foreach($sections as $i => $s)
                         <tr>
                             <th scope="row">
-                                <span class="exam-section-name">{{ $s->name }}</span>
+                                <label class="exam-section-name">
+                                    <input class="form-check-input me-1" type="checkbox" data-exam-skill @checked(in_array($s->name, $chosen, true))>
+                                    {{ $s->name }}
+                                </label>
                                 <span class="exam-section-skill">{{ $skills[$s->name] ?? '' }}</span>
                                 <input type="hidden" name="sections[{{ $i }}][name]" value="{{ $s->name }}">
                                 @error("sections.$i.name")<div class="text-danger small">{{ $message }}</div>@enderror
@@ -82,9 +89,14 @@
                     </tbody>
                 </table>
             </div>
-            <div class="exam-pass-note"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>Students must pass all four sections to pass the exam.</div>
+            <div class="exam-pass-note"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>Students must pass every selected skill. Only a passed final exam qualifies for a certificate.</div>
         </section>
     </div>
+    @if(can_route('exams.materials.store'))
+        <section class="form-section border-top">
+            @include('exams.uploads')
+        </section>
+    @endif
     <div class="form-actions">
         <a class="btn btn-outline-secondary" href="{{ route('exams.index') }}">Cancel</a>
         <button class="btn btn-primary" type="submit">{{ $exam ? 'Save exam' : 'Create exam' }}</button>

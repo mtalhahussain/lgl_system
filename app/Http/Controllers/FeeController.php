@@ -51,15 +51,22 @@ class FeeController extends Controller
         $global = ! $student && ! $batch;
         $batches = $global ? Batch::orderBy('name')->pluck('name', 'id') : collect();
         $dueStatuses = ['due' => 'Has balance', 'overdue' => 'Overdue', 'paid' => 'Fully paid'];
+        // Enrollments with unpaid separate charges (all, or only those added before today).
+        $chargeDue = fn (string $kind) => \App\Models\EnrollmentCharge::with(['payments.reversal', 'refunds'])
+            ->when($kind === 'overdue', fn ($query) => $query->whereDate('created_at', '<', today()))->get()
+            ->filter(fn ($charge) => $charge->dueMinor() > 0)->pluck('enrollment_id')->unique()->values()->all();
         $list = ListQuery::for(Enrollment::with(['student:id,name,email', 'batch:id,name,course_id', 'batch.course:id,name,level', 'feeInstallments.allocations.payment.reversal', 'charges.payments.reversal'])
             ->when($student, fn ($query) => $query->where('student_id', $student->id))
             ->when($batch, fn ($query) => $query->where('batch_id', $batch->id)), $request)
             ->search(['student.name', 'student.email'])
             ->filter('batch_id', fn ($query, $id) => $query->where('batch_id', $id), $batches->keys()->all())
             ->filter('due', fn ($query, $due) => match ($due) {
-                'overdue' => $query->whereHas('feeInstallments', fn ($row) => $row->outstanding()->whereDate('due_date', '<', today())),
-                'due' => $query->whereHas('feeInstallments', fn ($row) => $row->outstanding()),
-                'paid' => $query->has('feeInstallments')->whereDoesntHave('feeInstallments', fn ($row) => $row->outstanding()),
+                'overdue' => $query->where(fn ($query) => $query->whereHas('feeInstallments', fn ($row) => $row->outstanding()->whereDate('due_date', '<', today()))
+                    ->orWhereIn('enrollments.id', $chargeDue('overdue'))),
+                'due' => $query->where(fn ($query) => $query->whereHas('feeInstallments', fn ($row) => $row->outstanding())
+                    ->orWhereIn('enrollments.id', $chargeDue('due'))),
+                'paid' => $query->has('feeInstallments')->whereDoesntHave('feeInstallments', fn ($row) => $row->outstanding())
+                    ->whereNotIn('enrollments.id', $chargeDue('due')),
             }, array_keys($dueStatuses))
             ->sorts(['admitted' => 'enrollment_date',
                 'student' => fn ($query, $direction) => $query->orderBy(User::select('name')->whereColumn('users.id', 'enrollments.student_id'), $direction),

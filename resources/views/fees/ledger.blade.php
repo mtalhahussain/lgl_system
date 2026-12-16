@@ -34,7 +34,7 @@
                     <td><span class="cell-main">{{ $enrollment->student->name }}</span><span class="cell-sub">{{ $enrollment->batch->name }}@if($enrollment->batch->course?->level) ({{ $enrollment->batch->course?->level }})@endif · {{ $enrollment->status }}@if(\App\Support\Money::minor($enrollment->discount_amount) > 0) · {{ currency_format($enrollment->discount_amount) }} off @endif</span></td>
                     <td class="num">{{ currency_format($net) }}</td>
                     <td class="num">{{ currency_format($enrollment->net_paid) }}@if(\App\Support\Money::minor($enrollment->refunded_amount ?? '0') > 0)<span class="cell-sub">after {{ currency_format($enrollment->refunded_amount) }} refund</span>@endif</td>
-                    <td class="num"><strong>{{ currency_format($enrollment->remaining_fee) }}</strong></td>
+                    <td class="num"><strong>{{ currency_format($enrollment->remaining_fee) }}</strong>@if($enrollment->chargesDueMinor() > 0)<span class="cell-sub">+ {{ currency_format(\App\Support\Money::decimal($enrollment->chargesDueMinor())) }} charges</span>@endif</td>
                     <td>{{ $next?->due_date->format('d M Y') ?? '—' }}</td>
                     <td><x-list.status :value="$state" /></td>
                     <td class="text-end text-nowrap">
@@ -88,8 +88,8 @@
                             </div>
                             @if(can_route('fees.pay') && $enrollment->status !== 'transferred')
                                 <div class="col-lg-6">
-                                    @if(can_route('whatsapp.enrollment') && \App\Support\Money::minor($enrollment->remaining_fee) > 0)
-                                        <form method="post" action="{{ route('whatsapp.enrollment', $enrollment) }}" class="mb-3" data-confirm="Send a WhatsApp fee reminder to {{ $enrollment->student?->name }} for the earliest unpaid installment?">
+                                    @if(can_route('whatsapp.enrollment') && \App\Support\Money::minor($enrollment->remaining_fee) + $enrollment->chargesDueMinor() > 0)
+                                        <form method="post" action="{{ route('whatsapp.enrollment', $enrollment) }}" class="mb-3" data-confirm="Send a WhatsApp fee reminder to {{ $enrollment->student?->name }} for the unpaid balance?">
                                             @csrf
                                             <button class="btn btn-outline-success btn-sm"><i class="fab fa-whatsapp me-1" aria-hidden="true"></i>Send WhatsApp reminder</button>
                                         </form>

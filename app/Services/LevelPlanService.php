@@ -144,7 +144,8 @@ class LevelPlanService
             if ($charge) {
                 Enrollment::lockForUpdate()->findOrFail($charge->enrollment_id);
                 $used = $this->usedMinor($plan);
-                $reduced = Money::decimal(max(0, Money::minor($charge->amount) - $used));
+                // Keep any earlier, larger waiver.
+                $reduced = Money::decimal(max(Money::minor($charge->reduced_amount ?? '0'), Money::minor($charge->amount) - $used));
                 $charge->update(['reduced_amount' => $reduced]);
                 $refundable = max(0, $charge->keptMinor() - $used);
                 if ($refundMinor < 0 || $refundMinor > $refundable) {

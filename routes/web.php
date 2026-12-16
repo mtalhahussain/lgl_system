@@ -221,6 +221,8 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class
         ->name('payments.store')->middleware('role:admin');
     Route::post('/enrollment-charges/{charge}/payments', [PaymentController::class, 'storeCharge'])
         ->name('charges.pay')->middleware('role:admin');
+    Route::patch('/enrollment-charges/{charge}/reduce', [PaymentController::class, 'reduceCharge'])
+        ->name('charges.reduce')->middleware('role:admin');
     Route::get('/payments/{payment}', [PaymentController::class, 'show'])
         ->name('payments.show')->middleware('role:admin,student');
     Route::post('/payments/{payment}/reverse', [PaymentController::class, 'reverse'])

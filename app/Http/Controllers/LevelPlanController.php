@@ -12,22 +12,24 @@ use Illuminate\Http\Request;
 
 class LevelPlanController extends Controller
 {
-    public const FILTERS = ['due' => 'Next level due', 'active' => 'All active', 'completed' => 'Completed', 'cancelled' => 'Cancelled'];
+    public const FILTERS = ['due' => 'Next level due', 'withdrawn' => 'Withdrawn', 'active' => 'All active', 'completed' => 'Completed', 'cancelled' => 'Cancelled'];
 
     public function index(Request $request)
     {
         $status = array_key_exists($request->query('status'), self::FILTERS) ? $request->query('status') : 'due';
         $plans = LevelPlan::with(['student:id,name,student_id', 'enrollments.batch.course'])
-            ->where('status', $status === 'due' ? 'active' : $status)
+            ->where('status', in_array($status, ['due', 'withdrawn'], true) ? 'active' : $status)
             ->when($request->filled('student'), fn ($query) => $query->where('student_id', (int) $request->query('student')))
             ->orderByDesc('id')->get()
-            ->when($status === 'due', fn ($rows) => $rows->filter->isNextDue()->values());
+            ->when($status === 'due', fn ($rows) => $rows->filter->isNextDue()->values())
+            ->when($status === 'withdrawn', fn ($rows) => $rows->filter->withdrawnAdmission()->values());
         $levels = $plans->filter->isNextDue()->map->nextLevel()->unique()->values();
         $batches = Batch::with(['course', 'teacher:id,name'])->whereIn('status', ['upcoming', 'ongoing'])
             ->whereHas('course', fn ($query) => $query->where('is_active', true)->whereIn('level', $levels))
             ->orderBy('start_date')->get()->filter->hasCapacity()
             ->groupBy(fn ($batch) => $batch->course->level);
-        $counts = ['due' => LevelPlan::with('enrollments.batch.course')->where('status', 'active')->get()->filter->isNextDue()->count()];
+        $active = LevelPlan::with('enrollments.batch.course')->where('status', 'active')->get();
+        $counts = ['due' => $active->filter->isNextDue()->count(), 'withdrawn' => $active->filter->withdrawnAdmission()->count()];
 
         return view('level-plans.index', compact('plans', 'batches', 'status', 'counts'));
     }

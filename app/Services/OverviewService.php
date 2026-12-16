@@ -44,14 +44,42 @@ class OverviewService
         // The schedule still covers refunded amounts (scheduled = net + refunded), so outstanding stays scheduled − posted.
         $monthNet = $month - $reversed - $monthRefunded;
 
-        return ['Net collected' => Money::decimal(max(0, $posted - $refunded)), 'Outstanding' => Money::decimal(max(0, $scheduled - $levelPosted)),
-            'Overdue' => Money::decimal($overdue), 'This month net collected' => ($monthNet < 0 ? '-' : '').Money::decimal(abs($monthNet))];
+        $charges = $this->chargeDues();
+
+        return ['Net collected' => Money::decimal(max(0, $posted - $refunded)), 'Outstanding' => Money::decimal(max(0, $scheduled - $levelPosted) + $charges['outstanding']),
+            'Overdue' => Money::decimal($overdue + $charges['overdue']), 'This month net collected' => ($monthNet < 0 ? '-' : '').Money::decimal(abs($monthNet))];
     }
 
     /** Outstanding and overdue scheduled balances for the enrollments matched by an (already scoped) query. */
     public function debtTotals(\Illuminate\Database\Eloquent\Builder $enrollments): array
     {
-        return $this->remainingTotals('fee_installments.enrollment_id', (clone $enrollments)->reorder()->select('enrollments.id'));
+        $ids = (clone $enrollments)->reorder()->select('enrollments.id');
+        $level = $this->remainingTotals('fee_installments.enrollment_id', $ids);
+        $charges = $this->chargeDues($ids);
+
+        return ['outstanding' => Money::decimal(Money::minor($level['outstanding']) + $charges['outstanding']),
+            'overdue' => Money::decimal(Money::minor($level['overdue']) + $charges['overdue'])];
+    }
+
+    /**
+     * Unpaid admission fees, transfer charges and upfront plan charges, in minor units. A charge is due the day it
+     * is added and overdue from the next day.
+     */
+    public function chargeDues($enrollmentIds = null): array
+    {
+        $charges = \App\Models\EnrollmentCharge::with(['payments.reversal', 'refunds'])
+            ->whereHas('enrollment', fn ($query) => $query->where('status', '!=', 'transferred'))
+            ->when($enrollmentIds !== null, fn ($query) => $query->whereIn('enrollment_id', $enrollmentIds))->get();
+        $outstanding = $overdue = 0;
+        foreach ($charges as $charge) {
+            $due = $charge->dueMinor();
+            $outstanding += $due;
+            if ($charge->created_at?->lt(today())) {
+                $overdue += $due;
+            }
+        }
+
+        return ['outstanding' => $outstanding, 'overdue' => $overdue, 'enrollment_ids' => $charges->filter(fn ($charge) => $charge->dueMinor() > 0)->pluck('enrollment_id')->unique()->values()->all()];
     }
 
     /** Outstanding and overdue amounts of the installments matched by an (already scoped) query. */

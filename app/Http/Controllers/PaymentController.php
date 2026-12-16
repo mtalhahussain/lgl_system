@@ -51,6 +51,14 @@ class PaymentController extends Controller
         return redirect()->route('payments.show', $payment)->with('success', $charge->label.' payment recorded.');
     }
 
+    public function reduceCharge(Request $request, \App\Models\EnrollmentCharge $charge, PaymentService $service)
+    {
+        $data = $request->validate(['charge_payable' => 'required|decimal:0,2|min:0|max:99999999.99', 'charge_reason' => 'required|string|min:5|max:500']);
+        $service->reduceCharge($charge, (string) $data['charge_payable'], $data['charge_reason'], $request->user());
+
+        return back()->with('success', $charge->label.(\App\Support\Money::minor((string) $data['charge_payable']) === 0 ? ' waived.' : ' reduced.'));
+    }
+
     public function show(Request $request, Payment $payment)
     {
         abort_unless($request->user()->actsAsAdmin() || ($request->user()->isStudent()

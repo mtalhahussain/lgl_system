@@ -8,7 +8,7 @@
 
 <ul class="nav nav-pills mb-3">
     @foreach(\App\Http\Controllers\LevelPlanController::FILTERS as $key => $label)
-        <li class="nav-item"><a @class(['nav-link', 'active' => $status === $key]) href="{{ route('level-plans.index', ['status' => $key] + request()->only('student')) }}">{{ $label }}@if($key === 'due') <span class="badge text-bg-warning ms-1">{{ $counts['due'] }}</span>@endif</a></li>
+        <li class="nav-item"><a @class(['nav-link', 'active' => $status === $key]) href="{{ route('level-plans.index', ['status' => $key] + request()->only('student')) }}">{{ $label }}@if(isset($counts[$key])) <span @class(['badge ms-1', 'text-bg-warning' => $key === 'due', 'text-bg-secondary' => $key === 'withdrawn'])>{{ $counts[$key] }}</span>@endif</a></li>
     @endforeach
 </ul>
 
@@ -41,7 +41,11 @@
                         @endforeach
                     </td>
                     <td>
-                        @if($due)<x-list.status value="due" :label="'Next: '.$next" />
+                        @php $withdrawn = $plan->withdrawnAdmission(); @endphp
+                        @if($withdrawn)<x-list.status value="withdrawn" :label="'Withdrawn from '.$withdrawn->batch?->course?->level" />
+                            <span class="cell-sub">Rejoin a same-level batch to continue the plan, or cancel it.
+                                @if(can_route('enrollments.transfer'))<a href="{{ \App\Support\EnrollmentLink::detail($withdrawn) }}#transfer-batch">Rejoin</a>@endif</span>
+                        @elseif($due)<x-list.status value="due" :label="'Next: '.$next" />
                         @elseif($plan->status === 'active')<x-list.status value="active" :label="$next ? 'In progress' : 'Final level'" />
                         @else<x-list.status :value="$plan->status" />@endif
                         @if($plan->cancel_reason)<span class="cell-sub">{{ $plan->cancel_reason }}</span>@endif
@@ -112,7 +116,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="6" class="empty-state">{{ $status === 'due' ? 'No student is waiting for the next level.' : 'No plans.' }}</td></tr>
+                <tr><td colspan="6" class="empty-state">{{ $status === 'due' ? 'No student is waiting for the next level.' : ($status === 'withdrawn' ? 'No plan student is withdrawn.' : 'No plans.') }}</td></tr>
             @endforelse
             </tbody>
         </table>

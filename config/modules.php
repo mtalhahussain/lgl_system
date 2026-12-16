@@ -73,6 +73,7 @@ return [
         'fees' => ['label' => 'Fee Management', 'icon' => 'fa-money-bill', 'actions' => [
             'view' => ['fees.index', 'fees.batch', 'fees.student', 'payments.show'],
             'create' => ['fees.pay', 'payments.store', 'charges.pay', 'installments.create', 'installments.store'],
+            'edit' => ['charges.reduce'],
             'delete' => ['payments.reverse'],
         ]],
         'materials' => ['label' => 'Books & Materials', 'icon' => 'fa-file-pdf', 'actions' => [

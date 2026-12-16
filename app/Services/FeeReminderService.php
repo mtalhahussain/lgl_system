@@ -8,6 +8,7 @@ use App\Models\FeeInstallment;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WhatsappMessage;
+use App\Support\Money;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\ValidationException;
 
@@ -79,18 +80,26 @@ class FeeReminderService
         return $totals;
     }
 
-    /** Admin button: remind about the earliest unpaid installment of one enrollment. */
+    /** Admin button: remind about the earliest unpaid installment of one enrollment plus any unpaid separate charges. */
     public function sendManual(Enrollment $enrollment, User $actor): WhatsappMessage
     {
         abort_unless($actor->isAdmin() && $actor->is_active, 403);
         $installment = FeeInstallment::outstanding()->where('enrollment_id', $enrollment->id)->orderBy('due_date')->orderBy('id')
             ->with(['enrollment.student', 'enrollment.batch.course'])->first();
-        if (! $installment || $enrollment->status === 'transferred') {
-            throw ValidationException::withMessages(['whatsapp' => 'This enrollment has no unpaid installment.']);
+        $charges = $enrollment->charges()->with(['payments.reversal', 'refunds'])->get()->sum(fn ($charge) => $charge->dueMinor());
+        if ((! $installment && $charges === 0) || $enrollment->status === 'transferred') {
+            throw ValidationException::withMessages(['whatsapp' => 'This enrollment has no unpaid installment or charge.']);
         }
-        if (WhatsappMessage::where('fee_installment_id', $installment->id)->where('kind', 'manual')->where('status', 'sent')
+        if (WhatsappMessage::where('enrollment_id', $enrollment->id)->where('fee_installment_id', $installment?->id)->where('kind', 'manual')->where('status', 'sent')
             ->where('created_at', '>', now()->subDay())->exists()) {
-            throw ValidationException::withMessages(['whatsapp' => 'A reminder for this installment was already sent in the last 24 hours.']);
+            throw ValidationException::withMessages(['whatsapp' => 'A reminder for this balance was already sent in the last 24 hours.']);
+        }
+        if (! $installment) {
+            // Only separate charges are unpaid: they are due now.
+            $enrollment->loadMissing(['student', 'batch']);
+            $params = self::bodyParams($enrollment->student->name, Money::decimal($charges), today(), $enrollment->batch);
+
+            return $this->send($enrollment->student_id, $enrollment->id, null, 'manual', null, $enrollment->student->phone, $params, $actor);
         }
 
         return $this->deliver($installment, 'manual', null, $actor);
@@ -111,7 +120,10 @@ class FeeReminderService
         $enrollment = $installment->enrollment;
         $student = $enrollment->student;
         $batch = $enrollment->batch;
-        $params = self::bodyParams($student->name, (string) $installment->outstanding_amount, $installment->due_date, $batch);
+        // Unpaid admission, transfer or package charges are due already, so they are added to the reminded amount.
+        $charges = $enrollment->charges()->with(['payments.reversal', 'refunds'])->get()->sum(fn ($charge) => $charge->dueMinor());
+        $amount = Money::decimal(Money::minor((string) $installment->outstanding_amount) + $charges);
+        $params = self::bodyParams($student->name, $amount, $installment->due_date, $batch);
 
         return $this->send($student->id, $enrollment->id, $installment->id, $kind, $key, $student->phone, $params, $actor);
     }

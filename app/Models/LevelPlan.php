@@ -65,6 +65,12 @@ class LevelPlan extends Model
             && $admitted->every(fn ($enrollment) => $enrollment->status === 'completed');
     }
 
+    /** The withdrawn admission blocking an active plan, if any: rejoin it by transfer or cancel the plan. */
+    public function withdrawnAdmission(): ?Enrollment
+    {
+        return $this->status === 'active' ? $this->admissions()->first(fn ($enrollment) => $enrollment->status === 'dropped') : null;
+    }
+
     public function shareFor(string $level): string
     {
         return $this->shares[$level]['share'];

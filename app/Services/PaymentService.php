@@ -169,6 +169,37 @@ class PaymentService
         }
     }
 
+    /**
+     * Lowers what is owed for a charge (0 waives the rest), e.g. a mistaken or forgiven admission fee. It cannot go
+     * below what is already kept, so it never creates a refund; the original amount stays on record.
+     */
+    public function reduceCharge(EnrollmentCharge $charge, string $payable, string $reason, User $actor): EnrollmentCharge
+    {
+        abort_unless($actor->actsAsAdmin() && $actor->is_active, 403);
+        $reason = trim($reason);
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+            throw ValidationException::withMessages(['charge_reason' => 'Provide a reason of 5–500 characters.']);
+        }
+        $newPayable = Money::minor($payable);
+
+        return DB::transaction(function () use ($charge, $newPayable, $reason, $actor) {
+            Enrollment::lockForUpdate()->findOrFail($charge->enrollment_id);
+            $charge = EnrollmentCharge::with(['payments.reversal', 'refunds'])->findOrFail($charge->id);
+            $before = $charge->payableMinor();
+            $kept = $charge->keptMinor();
+            if ($newPayable >= $before || $newPayable < max(0, $kept)) {
+                throw ValidationException::withMessages(['charge_payable' => 'Enter an amount below '.currency_format(Money::decimal($before))
+                    .' and at least the '.currency_format(Money::decimal(max(0, $kept))).' already paid.']);
+            }
+            $charge->update(['reduced_amount' => Money::decimal(Money::minor($charge->amount) - $newPayable)]);
+            AuditLog::create(['actor_id' => $actor->id, 'action' => 'charge.reduced', 'subject_type' => 'enrollment_charge',
+                'subject_id' => $charge->id, 'reason' => $reason, 'changes' => ['type' => $charge->type, 'enrollment_id' => $charge->enrollment_id,
+                    'before_payable' => Money::decimal($before), 'after_payable' => Money::decimal($newPayable)]]);
+
+            return $charge;
+        }, 3);
+    }
+
     public function reverse(Payment $payment, User $actor, string $reason): PaymentReversal
     {
         abort_unless($actor->actsAsAdmin() && $actor->is_active, 403);

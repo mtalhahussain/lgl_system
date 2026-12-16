@@ -175,6 +175,15 @@
                         </li>
                         @endif
                         
+                        @if((auth()->user()->isStudent() || auth()->user()->isTeacher()) && can_route('materials.index'))
+                        <li class="nav-item">
+                            <a class="nav-link {{ request()->routeIs('materials.index') ? 'active' : '' }}"
+                               href="{{ route('materials.index') }}">
+                                <i class="fas fa-book-open me-2" aria-hidden="true"></i>Books &amp; Materials
+                            </a>
+                        </li>
+                        @endif
+
                         <!-- Batch Management -->
                         @if(can_route('batches.index'))
                         <li class="nav-item">

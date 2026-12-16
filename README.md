@@ -72,7 +72,7 @@ On Student admission, selecting an existing student automatically loads their sa
 
 Active portal module styles and Select2 theme/custom CSS are bundled by Vite. Public application and browser certificate print styles have separate versioned CSS entries. The Student admission selector uses compiled responsive classes, with padding and a stacked mobile action. Upload updated Blade files and the complete `public/build` directory (including manifest and all assets) together; a partial build upload can break styling. `verify-built-styles.mjs` checks compiled entries/selectors and active browser views for inline styles; standalone PDF embedded styles and retained dormant templates are explicit exceptions.
 
-Materials are accessed from attachment counts in Student My Levels and Teacher Assigned Levels tables, rather than a separate sidebar link. Each link opens that level's protected file list; Admin manages files on the Level detail page.
+Students and teachers can open Books & Materials from the sidebar or use the attachment count on a level to see its files. Admin manages files on the Level detail page.
 
 Login uses a wider, naturally wrapping headline and description below the logo, followed by a compact Guten Tag learning card on desktop. Compact spacing fits normal desktop and mobile screens; scrolling remains available when zoom, keyboard or validation content needs extra room.
 

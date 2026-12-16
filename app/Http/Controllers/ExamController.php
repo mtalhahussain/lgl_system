@@ -28,10 +28,14 @@ class ExamController extends Controller
     {
         $batches = Batch::whereHas('enrollments', fn ($query) => $query->where('student_id', $request->user()->id))
             ->orderBy('name')->pluck('name', 'id');
+        $today = today()->toDateString();
+        $dateFilters = ['upcoming' => '>', 'today' => '=', 'pending' => '<'];
+        $statuses = ['upcoming' => 'Upcoming', 'today' => 'Today', 'pending' => 'Result Pending',
+            'recorded' => 'Results available', 'passed' => 'Passed', 'failed' => 'Failed'];
         $data = $request->validate([
             'search' => 'nullable|string|max:100',
             'batch_id' => ['nullable', 'integer', Rule::in($batches->keys()->all())],
-            'status' => ['nullable', Rule::in(['scheduled', 'recorded', 'passed', 'failed'])],
+            'status' => ['nullable', Rule::in(['scheduled', ...array_keys($statuses)])],
         ]);
         $scheduledQuery = BatchExam::where('status', 'scheduled')
             ->whereDoesntHave('results', fn ($query) => $query->where('student_id', $request->user()->id))
@@ -42,8 +46,13 @@ class ExamController extends Controller
             ->with(['batchExam.batch.course:id,level', 'sectionMarks.section', 'activeCertificate',
                 'batchExam.materials' => fn ($q) => $q->releasedTo($request->user())])
             ->orderByDesc('graded_at');
-        $kpis = [
-            ['label' => 'Scheduled', 'value' => (clone $scheduledQuery)->count(), 'icon' => 'fa-calendar-day'],
+        $kpis = [];
+        $icons = ['upcoming' => 'fa-calendar-days', 'today' => 'fa-calendar-day', 'pending' => 'fa-hourglass-half'];
+        foreach ($dateFilters as $key => $operator) {
+            $kpis[] = ['label' => $statuses[$key], 'value' => (clone $scheduledQuery)->whereDate('exam_date', $operator, $today)->count(),
+                'icon' => $icons[$key]];
+        }
+        $kpis = [...$kpis,
             ['label' => 'Results available', 'value' => (clone $resultsQuery)->count(), 'icon' => 'fa-file-circle-check'],
             ['label' => 'Passed', 'value' => (clone $resultsQuery)->where('overall_passed', true)->count(), 'icon' => 'fa-circle-check'],
             ['label' => 'Failed', 'value' => (clone $resultsQuery)->where('overall_passed', false)->count(), 'icon' => 'fa-circle-xmark'],
@@ -58,7 +67,11 @@ class ExamController extends Controller
             $resultsQuery->whereHas('batchExam', fn ($query) => $query->where('batch_id', $data['batch_id']));
         }
         $status = $data['status'] ?? '';
-        if ($status === 'scheduled') {
+        if (isset($dateFilters[$status])) {
+            $scheduledQuery->whereDate('exam_date', $dateFilters[$status], $today);
+            $resultsQuery->whereRaw('1 = 0');
+        } elseif ($status === 'scheduled') {
+            // Older bookmarks group all ungraded exams.
             $resultsQuery->whereRaw('1 = 0');
         } elseif (in_array($status, ['recorded', 'passed', 'failed'], true)) {
             $scheduledQuery->whereRaw('1 = 0');
@@ -67,13 +80,18 @@ class ExamController extends Controller
             }
         }
         $scheduledExams = $scheduledQuery->orderBy('exam_date')->get();
+        foreach ($scheduledExams as $exam) {
+            $exam->student_status = match ($exam->exam_date->toDateString() <=> $today) {
+                -1 => 'pending', 0 => 'today', 1 => 'upcoming',
+            };
+        }
         $results = $resultsQuery->get();
         $filters = [
             ['name' => 'batch_id', 'label' => 'Batch', 'options' => $batches->all()],
-            ['name' => 'status', 'label' => 'Status', 'options' => ['scheduled' => 'Scheduled', 'recorded' => 'Results available', 'passed' => 'Passed', 'failed' => 'Failed']],
+            ['name' => 'status', 'label' => 'Status', 'options' => $statuses],
         ];
 
-        return view('exams.student-results', compact('results', 'scheduledExams', 'kpis', 'filters'));
+        return view('exams.student-results', compact('results', 'scheduledExams', 'kpis', 'filters', 'statuses'));
     }
 
     public function index(Request $request)

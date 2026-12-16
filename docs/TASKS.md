@@ -2,6 +2,8 @@
 
 ## Current state
 
+U147 My Result date statuses (17 December 2026, Codex) completed on main, reservation released. Ungraded rows, cards and filters distinguish Upcoming, Today and Result Pending in the configured portal timezone. Recorded results take precedence per student. Legacy scheduled filter supported. Isolated SQLite BatchExamTest passed (40 tests, 238 assertions), including midnight and separate student grading. Local timezone verified as Asia/Karachi. git diff --check passed. No browser check.
+
 U146 Monthly teacher view restored (16 December 2026, Codex) completed on main, reservation released. Supersedes U145. Batch filters and totals apply only to per-student teachers. Monthly cards and period filters verified by read-only rendering for the local teacher account. No salary or payment changes. Isolated SQLite PayrollTest and ReportMonthFilterTest passed (24 tests, 250 assertions). git diff --check passed.
 
 U145 All-teacher My Earnings (16 December 2026, Codex) completed on main, reservation released. Replaces U144’s teacher pay-type restriction. Both teacher types get the same three earnings cards, assigned and historical batch options, level and payment status. Monthly salaries are included without a batch or level filter. No payroll data or pay settings changed. Isolated SQLite PayrollTest and ReportMonthFilterTest passed (24 tests, 253 assertions). Read-only local teacher page render confirmed all three cards, all three filters, two batch options and no legacy controls. git diff --check passed. No visual browser check.

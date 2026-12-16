@@ -92,7 +92,7 @@ Phone and Emergency contact fields accept digits with an optional leading + and 
 
 New staff Joining date and Teacher Hire date default to today in the application timezone. Editing preserves the saved date, including an unset date; validation retries preserve submitted input.
 
-Student My Result includes exam-name search, batch/status filters and personal Scheduled, Results available, Passed and Failed counts. Filters show only the student's own records, with a clear reset when nothing matches.
+Student My Result includes exam-name search, batch/status filters and personal Upcoming, Today, Result Pending, Results available, Passed and Failed counts. Filters show only the student's own records, with a clear reset when nothing matches.
 
 Teacher and Student password fields are optional on create/edit. Leave them blank on creation to set a password later through Admin edit before the person's first sign-in; leave them blank on edit to retain the existing password. Supplied passwords require at least 8 characters and matching confirmation.
 
@@ -109,7 +109,7 @@ Admin can sell a multi-level package (2–4 consecutive levels, e.g. A1 + A2, A1
 
 Exams with selectable skills and level-specific certificates with saved paragraph snapshots are active; see docs/PROJECT.md. The original E01 design note in docs/TASKS.md is historical.
 
-Student exam announcements open My Result, showing a Scheduled state for ungraded exams in their enrolled batches. A separate Results section appears only after marks are recorded for that student. Existing exam notifications with staff-only exam URLs are adapted when shown in the bell or notification history; stored notifications remain unchanged. The current workflow records marks through Teacher/Admin; it does not provide online question attempts.
+Student exam announcements open My Result, showing Upcoming before the exam date, Today on the exam date and Result Pending afterwards until the student is graded. A separate Results section appears only after marks are recorded for that student. Existing exam notifications with staff-only exam URLs are adapted when shown in the bell or notification history; stored notifications remain unchanged. The current workflow records marks through Teacher/Admin; it does not provide online question attempts.
 
 Admin batch save now automatically creates regular dated classes from weekly days/times through the batch end date, starting today or the batch start date. At least one complete weekly class day with start/end times is required on batch add/edit. Existing schedule-free batches need a schedule on their next edit. Start and end dates are required for every batch; the end date must be on or after the start date. Teachers see assigned batch dates/timings and today’s direct attendance links; use Extra / makeup class only for additional classes. Existing dated classes and attendance are preserved. For an older batch, Admin can edit and save to fill missing future dates.
 

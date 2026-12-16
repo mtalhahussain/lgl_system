@@ -34,7 +34,7 @@ class BatchExamTest extends TestCase
         $batch->update(['name' => 'My visible batch']);
         $this->enroll($batch, $student);
         $scheduled = $this->examWithSections($batch);
-        $scheduled->update(['name' => 'Upcoming language exam']);
+        $scheduled->update(['name' => 'Upcoming language exam', 'exam_date' => today()->addDay()]);
         $graded = $this->examWithSections($batch);
         $graded->update(['name' => 'Recorded language exam']);
         app(ExamGradingService::class)->saveStudentResult($graded, $student->id, $this->marksFor($graded, 20), $admin);
@@ -44,7 +44,7 @@ class BatchExamTest extends TestCase
         $foreign = $this->examWithSections($foreignBatch);
         app(ExamGradingService::class)->saveStudentResult($foreign, $other->id, $this->marksFor($foreign, 0), $admin);
         $this->actingAs($student)->get('/student/results')->assertOk()->assertSee('My Result')
-            ->assertDontSee('Private other batch')->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [1, 1, 1, 0]);
+            ->assertDontSee('Private other batch')->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [1, 0, 0, 1, 1, 0]);
         $this->get('/student/results?status=scheduled')->assertOk()
             ->assertViewHas('scheduledExams', fn ($items) => $items->count() === 1)
             ->assertViewHas('results', fn ($items) => $items->isEmpty());
@@ -83,12 +83,37 @@ class BatchExamTest extends TestCase
             ->assertDontSee('href="'.$legacyUrl.'"', false);
         $this->assertSame($legacyUrl, $notice->fresh()->data['url']);
         $this->get('/student/results')->assertOk()->assertSee('My scheduled exam')->assertDontSee('Unrelated private exam')
-            ->assertSee('Scheduled exams')->assertDontSee('<h2>Results</h2>', false)
+            ->assertSee('<h2>Exams</h2>', false)->assertDontSee('<h2>Results</h2>', false)
             ->assertDontSee('My Results')->assertDontSee('<span class="badge bg-success">Passed</span>', false)
             ->assertDontSee('<span class="badge bg-danger">Failed</span>', false);
         $this->get('/exams/'.$exam->id)->assertForbidden();
         $this->assertSame(route('exams.show', $exam), app(NotificationService::class)
             ->destinationFor($admin, ['type' => 'exam', 'url' => route('exams.show', $exam)]));
+    }
+
+    public function test_ungraded_status_changes_by_date_until_each_students_own_result_is_recorded(): void
+    {
+        $this->travelTo(today()->setTime(23, 59));
+        $batch = $this->batch();
+        $student = User::factory()->create(['role' => 'student']);
+        $other = User::factory()->create(['role' => 'student']);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->enroll($batch, $student);
+        $this->enroll($batch, $other);
+        $exam = $this->examWithSections($batch);
+        $exam->update(['exam_date' => today()->addDay()]);
+        $this->actingAs($student)->get('/student/results?status=upcoming')->assertOk()
+            ->assertSee('>Upcoming</span>', false)->assertSee($exam->name);
+        $this->travel(2)->minutes();
+        $this->get('/student/results?status=today')->assertOk()->assertSee('>Today</span>', false)->assertSee($exam->name);
+        $this->get('/student/results?status=upcoming')->assertDontSee($exam->name);
+        $this->travel(1)->day();
+        $this->get('/student/results?status=pending')->assertOk()->assertSee('>Result Pending</span>', false)
+            ->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [0, 0, 1, 0, 0, 0]);
+        app(ExamGradingService::class)->saveStudentResult($exam, $student->id, $this->marksFor($exam, 20), $admin);
+        $this->get('/student/results?status=pending')->assertDontSee($exam->name);
+        $this->get('/student/results?status=passed')->assertSee($exam->name)->assertSee('>Passed</span>', false);
+        $this->actingAs($other)->get('/student/results?status=pending')->assertSee($exam->name);
     }
 
     private function batch(?User $teacher = null): Batch

@@ -1,7 +1,7 @@
 @extends('layouts.admin')
 @section('title', 'My Result')
 @section('content')
-<x-list.header icon="fa-square-poll-vertical" title="My Result" eyebrow="Academics" subtitle="Track your scheduled exams and view recorded marks. Scheduled exams have no result until marks are recorded." />
+<x-list.header icon="fa-square-poll-vertical" title="My Result" eyebrow="Academics" subtitle="Check exam dates and results. After the exam date, your result stays pending until your marks are recorded." />
 <x-list.kpis :items="$kpis" />
 <div class="panel mb-3">
     <x-list.toolbar :filters="$filters" search="Search exam name…" :per-page="false" />
@@ -9,7 +9,7 @@
 
 @if($scheduledExams->isNotEmpty())
     <section class="panel mt-3">
-        <div class="panel-heading"><h2>Scheduled exams</h2></div>
+        <div class="panel-heading"><h2>Exams</h2></div>
         <div class="table-responsive">
             <table class="table list-table mb-0">
                 <thead><tr><th scope="col">Exam</th><th scope="col">Batch</th><th scope="col">Date</th><th scope="col">Status</th></tr></thead>
@@ -21,7 +21,11 @@
                             </td>
                             <td>{{ $scheduledExam->batch->name }} <span class="cell-sub">{{ $scheduledExam->batch->course->name }} ({{ $scheduledExam->batch->course->level }})</span></td>
                             <td>{{ $scheduledExam->exam_date->format('d M Y') }}</td>
-                            <td><span class="badge bg-secondary">Scheduled</span></td>
+                            <td>
+                                <span class="badge {{ match ($scheduledExam->student_status) {
+                                    'upcoming' => 'bg-primary', 'today' => 'bg-warning text-dark', 'pending' => 'bg-warning-subtle text-dark',
+                                } }}">{{ $statuses[$scheduledExam->student_status] }}</span>
+                            </td>
                         </tr>
                         @if($scheduledExam->materials->isNotEmpty())
                             <tr><td colspan="4">@include('exams.files', ['files' => $scheduledExam->materials, 'manage' => false])</td></tr>

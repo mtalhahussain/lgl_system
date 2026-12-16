@@ -56,8 +56,9 @@ class LevelPlanTest extends TestCase
     public function test_per_level_plan_admits_each_next_level_at_its_share_after_batch_completion(): void
     {
         Notification::fake();
-        $this->get('/students/create')->assertOk()->assertSee('Multi-level plan (optional)')->assertSee('name="plan_price"', false);
-        $this->register(['admission_fee' => '20', 'installments' => 2])->assertSessionHasNoErrors();
+        $this->get('/students/create')->assertOk()->assertSee('Admission type')->assertSee('id="admission_type_plan"', false)
+            ->assertSee('name="plan_price"', false)->assertSee('Full price now');
+        $this->register(['admission_fee' => '20', 'installments' => 2, 'discount_amount' => '5'])->assertSessionHasNoErrors();
         $plan = LevelPlan::sole();
         $this->assertSame(['A1', 'A2', 'B1'], $plan->levels());
         $this->assertSame(['75.00', '75.00', '150.00'], array_column($plan->shares, 'share'));
@@ -109,7 +110,6 @@ class LevelPlanTest extends TestCase
         $this->register(['plan_price' => '400.01'])->assertSessionHasErrors('plan_price');
         $this->register(['plan_target_level' => 'A1'])->assertSessionHasErrors('plan_target_level');
         $this->register(['plan_target_level' => 'C1'])->assertSessionHasErrors('plan_target_level');
-        $this->register(['discount_amount' => '5'])->assertSessionHasErrors('discount_amount');
         $this->assertSame(0, User::where('email', 'plan@example.com')->count());
 
         $this->register()->assertSessionHasNoErrors();

@@ -107,9 +107,7 @@ class StudentRegistrationService
             if (! empty($data['batch_id'])) {
                 try {
                     if (! empty($data['multi_level'])) {
-                        if (Money::minor((string) ($data['discount_amount'] ?? '0')) > 0) {
-                            throw ValidationException::withMessages(['discount_amount' => 'A multi-level plan sets its own price; leave the discount at 0.']);
-                        }
+                        // The plan price replaces any discount, so the hidden discount field is ignored.
                         $enrollment = app(LevelPlanService::class)->start($student->id, (int) $data['batch_id'], $data['plan_target_level'],
                             Money::minor((string) $data['plan_price']), $data['plan_payment_mode'], (int) ($data['installments'] ?? 1),
                             $data['schedule'] ?? null, $admission);

@@ -120,73 +120,94 @@
             </div>
         </div>
     @elseif(!$person)
-        <div class="form-section">
+        @php
+            $planOpen = (bool) old('multi_level') || $errors->hasAny(['multi_level', 'plan_target_level', 'plan_price', 'plan_payment_mode']);
+            $upfront = old('plan_payment_mode') === 'upfront';
+            $currency = setting('currency_code', 'PKR');
+        @endphp
+        <div class="form-section" id="fee-plan">
             <h2 class="form-section-title">Batch & fee plan</h2>
             <p class="form-section-note">Select a batch to register and enroll together. The fee plan is created on save; payments are recorded separately. Choose no batch only when admission is pending.</p>
+
+            <fieldset class="mb-3">
+                <legend class="form-label mb-2">Admission type</legend>
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <input class="btn-check" type="radio" name="multi_level" id="admission_type_single" value="0" @checked(! $planOpen)>
+                        <label class="choice-card" for="admission_type_single"><span class="fw-semibold d-block">Single level</span><span class="form-text">One batch at its normal level fee.</span></label>
+                    </div>
+                    <div class="col-md-6">
+                        <input class="btn-check" type="radio" name="multi_level" id="admission_type_plan" value="1" @checked($planOpen)>
+                        <label class="choice-card" for="admission_type_plan"><span class="fw-semibold d-block"><i class="fas fa-layer-group me-1" aria-hidden="true"></i>Multi-level plan</span><span class="form-text">Several levels (e.g. A1 to B1) at one package price. Next levels are added after each batch completes.</span></label>
+                    </div>
+                </div>
+                @error('multi_level')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+            </fieldset>
+
             <div class="row g-3">
                 <div class="col-md-6">
-                    <label class="form-label" for="batch_id">Enroll in batch</label>
+                    <label class="form-label" for="batch_id"><span class="single-only">Enroll in batch</span><span class="plan-only">First level batch</span></label>
                     <select class="form-select" id="batch_id" name="batch_id" @required(isset($selectedStudent))>
                         <option value="">No batch yet — register only (admission pending)</option>
                         @foreach($batches as $batch)
                             <option data-level-fee="{{ \App\Support\Money::minor($batch->course->total_fee) }}" value="{{ $batch->id }}" @selected(old('batch_id', request('batch_id')) == $batch->id)>{{ $batch->name }} — {{ $batch->course->name }} ({{ $batch->course->level }}) · {{ currency_format($batch->course->total_fee) }} · {{ ucfirst($batch->status) }}</option>
                         @endforeach
                     </select>
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="installments">Fee installments</label>
-                    <select class="form-select" id="installments" name="installments">
-                        @for($number = 1; $number <= 12; $number++)<option value="{{ $number }}" @selected(old('installments', 1) == $number)>{{ $number === 1 ? '1 — full fee due' : $number.' monthly installments' }}</option>@endfor
-                    </select>
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="discount_amount">Discount amount ({{ setting('currency_code', 'PKR') }})</label>
-                    <input class="form-control" id="discount_amount" name="discount_amount" type="number" min="0" max="99999999.99" step="0.01" value="{{ old('discount_amount', 0) }}">
-                    <div class="form-text">Discount applies to the level fee only.</div>
+                    <div class="form-text plan-only">The plan starts at this batch's level.</div>
                 </div>
                 @if(!isset($selectedStudent) || !$selectedStudent->enrollments()->exists())
                     <div class="col-md-6">
-                        <label class="form-label" for="admission_fee">Admission fee ({{ setting('currency_code', 'PKR') }})</label>
+                        <label class="form-label" for="admission_fee">Admission fee ({{ $currency }})</label>
                         <input class="form-control" id="admission_fee" name="admission_fee" type="number" min="0" max="99999999.99" step="0.01" value="{{ old('admission_fee', 0) }}">
                         <div class="form-text">One time only, collected separately on its own receipt. Leave at 0 to waive.</div>
                         @error('admission_fee')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                     </div>
                 @endif
-                <div class="col-12">
-                    <details class="border rounded p-3" @if(old('multi_level') || $errors->hasAny(['multi_level', 'plan_target_level', 'plan_price', 'plan_payment_mode'])) open @endif>
-                        <summary class="fw-semibold"><i class="fas fa-layer-group me-1" aria-hidden="true"></i>Multi-level plan (optional)</summary>
-                        <div class="row g-3 mt-1">
-                            <div class="col-12 form-check ms-2">
-                                <input class="form-check-input" type="checkbox" id="multi_level" name="multi_level" value="1" @checked(old('multi_level'))>
-                                <label class="form-check-label" for="multi_level">Eligible for consecutive levels at a package price</label>
-                                @error('multi_level')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label" for="plan_target_level">Up to level</label>
-                                <select class="form-select @error('plan_target_level') is-invalid @enderror" id="plan_target_level" name="plan_target_level">
-                                    @foreach(\App\Services\EnrollmentService::LEVELS as $level)<option value="{{ $level }}" @selected(old('plan_target_level', 'B1') === $level)>{{ $level }}</option>@endforeach
-                                </select>
-                                @error('plan_target_level')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label" for="plan_price">Package price ({{ setting('currency_code', 'PKR') }})</label>
-                                <input class="form-control @error('plan_price') is-invalid @enderror" id="plan_price" name="plan_price" type="number" min="0.01" max="99999999.99" step="0.01" value="{{ old('plan_price') }}">
-                                @error('plan_price')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label" for="plan_payment_mode">Payment</label>
-                                <select class="form-select @error('plan_payment_mode') is-invalid @enderror" id="plan_payment_mode" name="plan_payment_mode">
-                                    @foreach(\App\Models\LevelPlan::MODES as $mode => $label)<option value="{{ $mode }}" @selected(old('plan_payment_mode', 'per_level') === $mode)>{{ $label }}</option>@endforeach
-                                </select>
-                                @error('plan_payment_mode')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            </div>
-                            <p class="form-text col-12 mt-0">Starts at the selected batch level. The price is split across levels by their normal fees. Only the first batch is chosen now; each next level is added after its previous batch completes. Pay per level: each level's share uses the installments above. Upfront: the full price is one separate charge; level installments are not created. Leave the discount at 0.</p>
-                        </div>
-                    </details>
+
+                <div class="col-md-6 plan-only">
+                    <label class="form-label required" for="plan_target_level">Up to level</label>
+                    <select class="form-select @error('plan_target_level') is-invalid @enderror" id="plan_target_level" name="plan_target_level">
+                        @foreach(\App\Services\EnrollmentService::LEVELS as $level)<option value="{{ $level }}" @selected(old('plan_target_level', 'B1') === $level)>{{ $level }}</option>@endforeach
+                    </select>
+                    @error('plan_target_level')<div class="invalid-feedback">{{ $message }}</div>@enderror
                 </div>
-                <output class="col-12 fw-semibold" data-fee-preview="{{ setting('currency_code', 'PKR') }}" hidden></output>
+                <div class="col-md-6 plan-only">
+                    <label class="form-label required" for="plan_price">Package price ({{ $currency }})</label>
+                    <input class="form-control @error('plan_price') is-invalid @enderror" id="plan_price" name="plan_price" type="number" min="0.01" max="99999999.99" step="0.01" value="{{ old('plan_price') }}">
+                    <div class="form-text">Total for all levels. It is split across levels by their normal fees.</div>
+                    @error('plan_price')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <fieldset class="col-12 plan-only">
+                    <legend class="form-label mb-2">How will the package be paid?</legend>
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <input class="btn-check" type="radio" name="plan_payment_mode" id="plan_mode_per_level" value="per_level" @checked(! $upfront)>
+                            <label class="choice-card" for="plan_mode_per_level"><span class="fw-semibold d-block">Level by level</span><span class="form-text">Each level's share is charged when the student joins that level, in the installments below.</span></label>
+                        </div>
+                        <div class="col-md-6">
+                            <input class="btn-check" type="radio" name="plan_payment_mode" id="plan_mode_upfront" value="upfront" @checked($upfront)>
+                            <label class="choice-card" for="plan_mode_upfront"><span class="fw-semibold d-block">Full price now</span><span class="form-text">The whole package price is one charge, collected under Separate charges. No level installments.</span></label>
+                        </div>
+                    </div>
+                    @error('plan_payment_mode')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                </fieldset>
+
+                <div class="col-md-6 levelwise-only">
+                    <label class="form-label" for="installments"><span class="single-only">Fee installments</span><span class="plan-only">Installments for each level's share</span></label>
+                    <select class="form-select" id="installments" name="installments">
+                        @for($number = 1; $number <= 12; $number++)<option value="{{ $number }}" @selected(old('installments', 1) == $number)>{{ $number === 1 ? '1 — full fee due' : $number.' monthly installments' }}</option>@endfor
+                    </select>
+                </div>
+                <div class="col-md-6 single-only">
+                    <label class="form-label" for="discount_amount">Discount amount ({{ $currency }})</label>
+                    <input class="form-control" id="discount_amount" name="discount_amount" type="number" min="0" max="99999999.99" step="0.01" value="{{ old('discount_amount', 0) }}">
+                    <div class="form-text">Discount applies to the level fee only.</div>
+                </div>
+                <output class="col-12 fw-semibold single-only" data-fee-preview="{{ $currency }}" hidden></output>
             </div>
-            @include('partials.admission-schedule')
+            <div class="levelwise-only">
+                @include('partials.admission-schedule')
+            </div>
         </div>
     @endif
     @unless(isset($selectedStudent))

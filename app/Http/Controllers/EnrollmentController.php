@@ -162,6 +162,7 @@ class EnrollmentController extends Controller
             'source_status' => 'sometimes|required|in:active,dropped',
             'transfer_date' => 'required|date_format:Y-m-d|before_or_equal:today',
             'transfer_reason' => 'required|string|min:5|max:500',
+            'transfer_charge' => 'nullable|decimal:0,2|min:0|max:99999999.99',
         ]);
         
         try {
@@ -171,7 +172,8 @@ class EnrollmentController extends Controller
                 $validated['transfer_date'],
                 transferReason: $validated['transfer_reason'],
                 expectedBatch: (int) $validated['source_batch_id'],
-                expectedStatus: $validated['source_status'] ?? 'active'
+                expectedStatus: $validated['source_status'] ?? 'active',
+                chargeMinor: \App\Support\Money::minor((string) ($validated['transfer_charge'] ?? '0'))
             );
             $payWarning = app(PayrollService::class)->refreshBatchDue($enrollment->batch_id, $request->user());
             if (!$request->expectsJson()) {

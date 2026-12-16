@@ -35,11 +35,27 @@ class PaymentController extends Controller
         return redirect()->route('payments.show', $payment)->with('success', 'Payment recorded.');
     }
 
+    public function storeCharge(Request $request, \App\Models\EnrollmentCharge $charge, PaymentService $service)
+    {
+        $data = $request->validate(['amount' => 'required|decimal:0,2|gt:0|max:99999999.99',
+            'method' => 'required|in:cash,bank,card,jazzcash,easypaisa,online', 'reference' => 'nullable|string|max:255',
+            'submission_key' => 'required|string|min:16|max:64']);
+        $payment = $service->payCharge($charge->id, (string) $data['amount'], $data['method'],
+            $data['submission_key'], $request->user(), $data['reference'] ?? null);
+        app(\App\Services\NotificationService::class)->toUser($charge->enrollment->student_id, [
+            'type' => 'payment', 'icon' => 'fa-money-bill-wave', 'level' => 'success', 'title' => 'Payment received',
+            'body' => 'We received your '.strtolower($charge->label).' payment of '.currency_format($data['amount']).'.',
+            'url' => route('payments.show', $payment),
+        ]);
+
+        return redirect()->route('payments.show', $payment)->with('success', $charge->label.' payment recorded.');
+    }
+
     public function show(Request $request, Payment $payment)
     {
         abort_unless($request->user()->actsAsAdmin() || ($request->user()->isStudent()
             && $payment->enrollment->student_id === $request->user()->id), 403);
-        $payment->load(['enrollment.student', 'enrollment.batch.course', 'allocations.installment', 'reversal']);
+        $payment->load(['enrollment.student', 'enrollment.batch.course', 'allocations.installment', 'reversal', 'charge']);
 
         return view('payments.receipt', compact('payment'));
     }

@@ -1,0 +1,121 @@
+@extends('layouts.admin')
+@section('title', 'Multi-level plans')
+@section('content')
+<x-list.header icon="fa-layer-group" title="Multi-level plans" eyebrow="Students"
+    subtitle="Students eligible for consecutive levels at a fixed package price. Add the next level after each batch completes.">
+    @if(can_route('students.index'))<a class="btn btn-outline-secondary" href="{{ route('students.index') }}"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>Students</a>@endif
+</x-list.header>
+
+<ul class="nav nav-pills mb-3">
+    @foreach(\App\Http\Controllers\LevelPlanController::FILTERS as $key => $label)
+        <li class="nav-item"><a @class(['nav-link', 'active' => $status === $key]) href="{{ route('level-plans.index', ['status' => $key] + request()->only('student')) }}">{{ $label }}@if($key === 'due') <span class="badge text-bg-warning ms-1">{{ $counts['due'] }}</span>@endif</a></li>
+    @endforeach
+</ul>
+
+<div class="panel list-panel">
+    <div class="table-responsive">
+        <table class="table list-table">
+            <thead><tr><th scope="col">Student</th><th scope="col">Plan</th><th scope="col" class="num">Package price</th><th scope="col">Levels</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>
+            @forelse($plans as $plan)
+                @php
+                    $admitted = $plan->admissions();
+                    $next = $plan->nextLevel();
+                    $due = $plan->isNextDue();
+                    $options = $due ? ($batches->get($next) ?? collect()) : collect();
+                @endphp
+                <tr>
+                    <td>@if(can_route('students.show'))<a class="cell-main" href="{{ route('students.show', $plan->student_id) }}">{{ $plan->student?->name }}</a>@else<span class="cell-main">{{ $plan->student?->name }}</span>@endif<span class="cell-sub">{{ $plan->student?->student_id }}</span></td>
+                    <td><span class="cell-main">{{ $plan->label }}</span><span class="cell-sub">{{ \App\Models\LevelPlan::MODES[$plan->payment_mode] ?? $plan->payment_mode }}</span></td>
+                    <td class="num">{{ currency_format($plan->price) }}</td>
+                    <td>
+                        @foreach($plan->levels() as $level)
+                            @php $row = $admitted->get($level); @endphp
+                            <span class="d-block">{{ $level }} · {{ currency_format($plan->shareFor($level)) }} ·
+                                @if($row)
+                                    <a href="{{ \App\Support\EnrollmentLink::detail($row) }}">{{ $row->batch?->name }}</a> ({{ $row->status === 'dropped' ? 'withdrawn' : $row->status }})
+                                @else
+                                    <span class="text-muted">not admitted</span>
+                                @endif
+                            </span>
+                        @endforeach
+                    </td>
+                    <td>
+                        @if($due)<x-list.status value="due" :label="'Next: '.$next" />
+                        @elseif($plan->status === 'active')<x-list.status value="active" :label="$next ? 'In progress' : 'Final level'" />
+                        @else<x-list.status :value="$plan->status" />@endif
+                        @if($plan->cancel_reason)<span class="cell-sub">{{ $plan->cancel_reason }}</span>@endif
+                        @if($plan->status === 'cancelled' && $plan->payment_mode === 'upfront')
+                            @foreach(app(\App\Services\LevelPlanService::class)->packageCharge($plan)?->refunds ?? [] as $refund)
+                                <span class="cell-sub">Refund @if(can_route('refunds.show'))<a href="{{ route('refunds.show', $refund) }}">{{ $refund->voucher_number }}</a>@else{{ $refund->voucher_number }}@endif · {{ currency_format($refund->amount) }}</span>
+                            @endforeach
+                        @endif
+                    </td>
+                    <td class="text-end">
+                        @if($due && can_route('level-plans.next'))
+                            <details class="mb-2 text-start">
+                                <summary class="fw-semibold summary-sm">Add to {{ $next }}</summary>
+                                @if($options->isEmpty())
+                                    <p class="form-text">No open {{ $next }} batch with a free seat. Create one first.</p>
+                                @else
+                                    <form class="mt-2" method="post" action="{{ route('level-plans.next', $plan) }}" data-confirm="Admit {{ $plan->student?->name }} to {{ $next }} at the plan share {{ currency_format($plan->shareFor($next)) }}?">
+                                        @csrf
+                                        <label class="form-label required" for="batch_{{ $plan->id }}">{{ $next }} batch</label>
+                                        <select class="form-select mb-2" id="batch_{{ $plan->id }}" name="batch_id" required>
+                                            @foreach($options as $batch)
+                                                <option value="{{ $batch->id }}">{{ $batch->name }} | {{ $batch->course->name }} | {{ $batch->teacher?->name ?? 'Unassigned' }} | {{ $batch->start_date?->format('d M Y') }}</option>
+                                            @endforeach
+                                        </select>
+                                        @if($plan->payment_mode === 'per_level')
+                                            <label class="form-label" for="installments_{{ $plan->id }}">Installments</label>
+                                            <select class="form-select mb-2" id="installments_{{ $plan->id }}" name="installments">
+                                                @for($number = 1; $number <= 12; $number++)<option value="{{ $number }}">{{ $number === 1 ? '1 — full share due' : $number.' monthly installments' }}</option>@endfor
+                                            </select>
+                                        @else
+                                            <p class="form-text">Paid upfront: no new fee for this level.</p>
+                                        @endif
+                                        <button class="btn btn-primary w-100">Add to {{ $next }}</button>
+                                    </form>
+                                @endif
+                            </details>
+                        @endif
+                        @if($plan->status === 'active' && can_route('level-plans.cancel'))
+                            <details class="text-start">
+                                <summary class="summary-sm text-danger">Cancel plan</summary>
+                                <form class="mt-2" method="post" action="{{ route('level-plans.cancel', $plan) }}" data-confirm="Cancel this plan? Admissions and payments already made stay unchanged.">
+                                    @csrf @method('PATCH')
+                                    <label class="form-label" for="cancel_reason_{{ $plan->id }}">Reason</label>
+                                    <input class="form-control mb-2" id="cancel_reason_{{ $plan->id }}" name="cancel_reason" minlength="5" maxlength="500" required>
+                                    @if($plan->payment_mode === 'upfront')
+                                        @php
+                                            $planService = app(\App\Services\LevelPlanService::class);
+                                            $packageCharge = $planService->packageCharge($plan);
+                                            $refundable = $planService->refundableMinor($plan);
+                                        @endphp
+                                        <p class="form-text mt-0 mb-2">Paid {{ currency_format(\App\Support\Money::decimal($packageCharge?->keptMinor() ?? 0)) }}, levels used {{ currency_format(\App\Support\Money::decimal($planService->usedMinor($plan))) }}. The package charge is reduced to the levels used.</p>
+                                        @if($refundable > 0)
+                                            <input type="hidden" name="submission_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                                            <label class="form-label" for="refund_amount_{{ $plan->id }}">Refund (optional, up to {{ currency_format(\App\Support\Money::decimal($refundable)) }})</label>
+                                            <input class="form-control mb-2" id="refund_amount_{{ $plan->id }}" name="refund_amount" type="number" min="0" step="0.01" max="{{ \App\Support\Money::decimal($refundable) }}" value="0">
+                                            <label class="form-label" for="refund_method_{{ $plan->id }}">Refunded by</label>
+                                            <select class="form-select mb-2" id="refund_method_{{ $plan->id }}" name="refund_method">
+                                                <option value="">No refund</option>
+                                                @foreach(\App\Services\PaymentService::REFUND_METHODS as $method => $label)<option value="{{ $method }}">{{ $label }}</option>@endforeach
+                                            </select>
+                                            <p class="form-text mt-0 mb-2">Leave 0 to keep the amount as credit.</p>
+                                        @endif
+                                    @endif
+                                    <button class="btn btn-outline-danger w-100">Cancel plan</button>
+                                </form>
+                            </details>
+                        @endif
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="6" class="empty-state">{{ $status === 'due' ? 'No student is waiting for the next level.' : 'No plans.' }}</td></tr>
+            @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+@endsection

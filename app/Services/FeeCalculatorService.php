@@ -48,9 +48,6 @@ class FeeCalculatorService
         $schedule = [];
         for ($index = 0; $index < (int) $installments; $index++) {
             $amount = intdiv($net, (int) $installments) + ($index < $net % (int) $installments ? 1 : 0);
-            if ($index === 0) {
-                $amount += \App\Support\Money::minor($enrollment->admission_fee);
-            }
             $schedule[] = ['enrollment_id' => $enrollment->id, 'amount' => \App\Support\Money::decimal($amount),
                 'due_date' => $start->copy()->addMonthsNoOverflow($index)->toDateString(), 'status' => 'pending'];
         }
@@ -92,8 +89,6 @@ class FeeCalculatorService
             }
 
             usort($schedule, fn ($a, $b) => $a['due_date'] <=> $b['due_date']);
-            $schedule[0]['amount'] = \App\Support\Money::decimal(\App\Support\Money::minor($schedule[0]['amount'])
-                + \App\Support\Money::minor($enrollment->admission_fee));
 
             return array_map(fn ($row) => FeeInstallment::create(['enrollment_id' => $enrollment->id,
                 'amount' => \App\Support\Money::decimal(\App\Support\Money::minor((string) $row['amount'])),
@@ -125,7 +120,6 @@ class FeeCalculatorService
             'course_name' => $enrollment->batch->course->name.' - '.$enrollment->batch->course->level,
             'batch_name' => $enrollment->batch->name,
             'total_fee' => $totalFee,
-            'admission_fee' => $enrollment->admission_fee,
             'discount_amount' => $discountAmount,
             'final_fee' => $finalFee,
             'paid_amount' => $paidAmount,

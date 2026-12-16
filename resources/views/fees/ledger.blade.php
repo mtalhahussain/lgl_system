@@ -64,8 +64,20 @@
                                     @endforelse
                                     </tbody>
                                 </table>
-                                <p class="cell-sub mt-2">Level {{ currency_format($enrollment->total_fee) }} @if($enrollment->admission_fee > 0) + admission {{ currency_format($enrollment->admission_fee) }} @endif, discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id) <a href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#fee-heading">Edit discount</a>@endif
+                                <p class="cell-sub mt-2">Level {{ currency_format($enrollment->total_fee) }}, discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id && ! $enrollment->level_plan_id) <a href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#fee-heading">Edit discount</a>@endif
                                 @if($enrollment->enrollment_package_id)<a href="{{ route('enrollment-packages.show', $enrollment->enrollment_package_id) }}">Package agreement</a>@endif</p>
+                                @if($enrollment->charges->isNotEmpty())
+                                    <h2 class="h6 mt-3">Separate charges</h2>
+                                    <table class="table table-sm">
+                                        <thead><tr><th scope="col">Charge</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Outstanding</th></tr></thead>
+                                        <tbody>
+                                        @foreach($enrollment->charges as $charge)
+                                            <tr><td>{{ $charge->label }}</td><td class="num">{{ currency_format($charge->amount) }}</td><td class="num">{{ currency_format(\App\Support\Money::decimal($charge->dueMinor())) }}</td></tr>
+                                        @endforeach
+                                        </tbody>
+                                    </table>
+                                    @if($enrollment->chargesDueMinor() > 0 && can_route('charges.pay'))<a class="link-mini" href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#charges-heading">Collect on enrollment page</a>@endif
+                                @endif
                                 @if(can_route('whatsapp.index'))
                                     <div class="d-flex justify-content-between align-items-baseline mt-3">
                                         <h2 class="h6 mb-2"><i class="fab fa-whatsapp me-1 text-success" aria-hidden="true"></i>WhatsApp reminders</h2>
@@ -92,8 +104,6 @@
                                             <select class="form-select" id="method_{{ $enrollment->id }}" name="method">
                                                 @foreach(['cash' => 'Cash', 'bank' => 'Bank', 'card' => 'Card', 'jazzcash' => 'JazzCash', 'easypaisa' => 'Easypaisa'] as $method => $label)<option value="{{ $method }}">{{ $label }}</option>@endforeach
                                             </select></div>
-                                        <div class="col-12"><label class="form-label" for="reference_{{ $enrollment->id }}">Reference</label>
-                                            <input class="form-control" id="reference_{{ $enrollment->id }}" name="reference" maxlength="255"></div>
                                         <div class="col-12"><button class="btn btn-primary">Record payment</button></div>
                                     </form>@endif
                                 </div>
@@ -122,7 +132,7 @@
                     <td>{{ $payment->enrollment->student->name }}</td>
                     <td>{{ $payment->paid_at?->format('d M Y h:i A') }}</td>
                     <td>{{ $payment->method }}</td>
-                    <td class="num">{{ currency_format($payment->amount) }}</td>
+                    <td class="num">{{ currency_format($payment->amount) }}<span class="cell-sub">{{ $payment->purpose }}</span></td>
                     <td><x-list.status :value="$payment->reversal ? 'reversed' : 'paid'" :label="$payment->reversal ? 'Reversed' : 'Posted'" /></td>
                 </tr>
             @empty

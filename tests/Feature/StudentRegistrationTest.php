@@ -51,50 +51,100 @@ class StudentRegistrationTest extends TestCase
         $this->assertSame(1, Enrollment::count());
     }
 
-    public function test_one_time_fee_stays_on_first_installment_across_transfer_and_later_admissions(): void
+    public function test_admission_fee_is_a_separate_charge_kept_across_transfer_and_first_admission_only(): void
     {
         $this->get('/students/create')->assertSee('name="admission_fee"', false);
         $this->post('/students', ['batch_id' => null, 'admission_fee' => '20'] + $this->data())->assertSessionHasErrors('admission_fee');
         $this->post('/students', ['admission_fee' => '20'] + $this->data())->assertSessionHasNoErrors();
         $row = Enrollment::sole();
-        $this->assertSame(['50.01', '30.00', '30.00'], $row->feeInstallments()->orderBy('id')->get()->pluck('amount')->all());
-        $this->assertSame('110.01', $row->remaining_fee);
+        $this->assertSame(['30.01', '30.00', '30.00'], $row->feeInstallments()->orderBy('id')->get()->pluck('amount')->all());
+        $this->assertSame('90.01', $row->remaining_fee);
+        $charge = $row->charges()->sole();
+        $this->assertSame(['admission', '20.00'], [$charge->type, $charge->amount]);
+        $this->assertSame(2000, $row->fresh()->chargesDueMinor());
         $this->get('/students/create?student_id='.$row->student_id)->assertDontSee('name="admission_fee"', false);
         $target = $this->batch->replicate();
         $target->name = 'Evening';
         $target->save();
         $this->post('/students', ['student_id' => $row->student_id, 'batch_id' => $target->id, 'admission_fee' => '5'])->assertSessionHasErrors('admission_fee');
         $moved = app(\App\Services\EnrollmentService::class)->transferStudent($row->id, $target->id);
-        $this->assertSame('110.01', $moved->remaining_fee);
-        $this->assertSame(1, Enrollment::where('admission_fee', '>', 0)->count());
-        $this->get('/students/'.$row->student_id.'?admission='.$moved->id)->assertOk()->assertSee('Admission fee');
+        $this->assertSame($row->id, $moved->id);
+        $this->assertSame('90.01', $moved->remaining_fee);
+        $this->assertSame(1, \App\Models\EnrollmentCharge::count());
+        $this->get('/students/'.$row->student_id.'?admission='.$moved->id)->assertOk()->assertSee('Separate charges')->assertSee('Admission fee');
     }
 
-    public function test_admission_payment_split_survives_reversal_discount_and_collection_reporting(): void
+    public function test_charge_payments_have_own_receipts_reversals_and_report_lines(): void
     {
         $this->post('/students', ['admission_fee' => '20'] + $this->data())->assertSessionHasNoErrors();
         $row = Enrollment::sole();
+        $charge = $row->charges()->sole();
         $service = app(\App\Services\PaymentService::class);
-        $pay = fn ($amount, $key) => $service->pay($row->id, $amount, 'cash', str_repeat($key, 20), auth()->user());
-        $first = $pay('8', 'a');
-        $this->assertSame($first->id, $pay('8', 'a')->id);
-        $this->assertSame('8.00', $first->admission_fee_amount);
-        $second = $pay('15', 'b');
-        $this->assertSame('12.00', $second->admission_fee_amount);
-        $this->assertSame('3.00', $second->level_fee_amount);
-        $this->assertSame('110.01', $second->receipt_details['fee_summary']['payable']);
-        $this->get('/payments/'.$second->id)->assertOk()->assertSee('Admission fee paid this receipt')->assertSee('Level fee paid this receipt');
+        $payCharge = fn ($amount, $key) => $service->payCharge($charge->id, $amount, 'cash', str_repeat($key, 20), auth()->user());
+        $first = $payCharge('8', 'a');
+        $this->assertSame($first->id, $payCharge('8', 'a')->id);
+        $this->assertSame($charge->id, $first->enrollment_charge_id);
+        $this->assertCount(0, $first->allocations);
+        $this->assertSame('90.01', $row->fresh()->remaining_fee);
+        $this->assertSame('0.00', $row->fresh()->paid_amount);
+        try {
+            $payCharge('12.01', 'x');
+            $this->fail('Overpayment accepted.');
+        } catch (\Illuminate\Validation\ValidationException) {
+        }
+        $level = $service->pay($row->id, '15', 'cash', str_repeat('b', 20), auth()->user());
+        $this->assertSame('90.01', $level->receipt_details['fee_summary']['payable']);
+        $this->assertSame(1200, $charge->fresh()->dueMinor());
+        $this->get('/payments/'.$first->id)->assertOk()->assertSee('Admission fee Receipt')->assertSee('Outstanding after this payment');
+        $this->post('/enrollment-charges/'.$charge->id.'/payments', ['amount' => '12', 'method' => 'bank', 'submission_key' => str_repeat('c', 20)])
+            ->assertRedirect();
+        $this->assertSame(0, $charge->fresh()->dueMinor());
         $service->reverse($first, auth()->user(), 'Incorrect amount received');
-        $this->assertSame(800, $row->admissionDueMinor());
-        $this->get('/fees/reports')->assertOk()->assertViewHas('net', '15.00')
-            ->assertViewHas('kpis', fn ($items) => collect($items)->firstWhere('label', 'Admission fees')['value'] === currency_format('12.00'));
+        $this->assertSame(800, $charge->fresh()->dueMinor());
+        $this->get('/fees/reports')->assertOk()->assertViewHas('net', '27.00')
+            ->assertViewHas('kpis', fn ($items) => collect($items)->firstWhere('label', 'Admission fees')['value'] === currency_format('12.00')
+                && collect($items)->firstWhere('label', 'Level fees')['value'] === currency_format('15.00'));
         $csv = $this->get('/fees/reports?export=csv')->assertOk()->streamedContent();
-        $this->assertStringContainsString('15.00,12.00,3.00', $csv);
+        $this->assertStringContainsString('"Admission fee",-8.00', $csv);
+        $this->assertStringContainsString('"Level fee",15.00', $csv);
         $service->changeDiscount($row, '100', auth()->user(), 'Full level waiver', ['method' => 'cash', 'submission_key' => str_repeat('z', 20)]);
-        $this->assertSame('3.00', $row->fresh()->refunded_amount);
-        $this->assertSame('8.00', $row->fresh()->remaining_fee);
-        $this->assertSame('8.00', $pay('8', 'c')->admission_fee_amount);
+        $this->assertSame('15.00', $row->fresh()->refunded_amount);
         $this->assertSame('0.00', $row->fresh()->remaining_fee);
+        $this->assertSame(800, $charge->fresh()->dueMinor());
+    }
+
+    public function test_transfer_charge_is_added_to_destination_and_not_to_corrections_or_withdrawn_transfers(): void
+    {
+        $this->post('/students', $this->data())->assertSessionHasNoErrors();
+        $row = Enrollment::sole();
+        $target = $this->batch->replicate();
+        $target->name = 'Evening';
+        $target->save();
+        $service = app(\App\Services\EnrollmentService::class);
+        $this->expectExceptionOnce(fn () => $service->transferStudent($row->id, $target->id, null, 'Wrong batch chosen', chargeMinor: 500));
+        $this->post('/enrollments/'.$row->id.'/transfer', ['new_batch_id' => $target->id, 'source_batch_id' => $this->batch->id,
+            'transfer_date' => today()->toDateString(), 'transfer_reason' => 'Prefers evening', 'transfer_charge' => '5'])->assertSessionHasNoErrors();
+        $moved = Enrollment::whereBatchId($target->id)->sole();
+        $charge = $moved->charges()->sole();
+        $this->assertSame(['transfer', '5.00', 'Prefers evening'], [$charge->type, $charge->amount, $charge->note]);
+        $this->assertSame('90.01', $moved->remaining_fee);
+        $this->assertSame('5.00', \App\Models\AuditLog::where('action', 'enrollment.transferred')->latest('id')->first()->changes['transfer_charge']);
+        $service->dropStudent($moved->id, today(), 'Family travel');
+        $third = $this->batch->replicate();
+        $third->name = 'Weekend';
+        $third->save();
+        $this->expectExceptionOnce(fn () => $service->transferStudent($moved->id, $third->id, today()->toDateString(), expectedStatus: 'dropped', chargeMinor: 500));
+        $this->assertSame(1, \App\Models\EnrollmentCharge::count());
+    }
+
+    private function expectExceptionOnce(callable $call): void
+    {
+        try {
+            $call();
+            $this->fail('Transfer charge was accepted.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('No transfer charge', $exception->getMessage());
+        }
     }
 
     public function test_pending_registration_can_charge_once_and_later_level_cannot_repeat_it(): void
@@ -113,16 +163,17 @@ class StudentRegistrationTest extends TestCase
         $data = ['student_id' => $student->id, 'batch_id' => $next->id];
         $this->post('/students', $data + ['admission_fee' => '20'])->assertSessionHasErrors('admission_fee');
         $this->post('/students', $data)->assertSessionHasNoErrors();
-        $this->assertSame('0.00', Enrollment::whereBatchId($next->id)->sole()->admission_fee);
+        $this->assertCount(0, Enrollment::whereBatchId($next->id)->sole()->charges);
     }
 
-    public function test_custom_schedule_adds_admission_only_to_earliest_due_date(): void
+    public function test_custom_schedule_stays_level_only_with_admission_charge(): void
     {
         $this->post('/students', ['admission_fee' => '10.50', 'schedule' => [
             ['amount' => '60', 'due_date' => today()->addMonth()->toDateString()],
             ['amount' => '30.01', 'due_date' => today()->toDateString()],
         ]] + $this->data())->assertSessionHasNoErrors();
-        $this->assertSame(['40.51', '60.00'], Enrollment::sole()->feeInstallments()->orderBy('due_date')->get()->pluck('amount')->all());
+        $this->assertSame(['30.01', '60.00'], Enrollment::sole()->feeInstallments()->orderBy('due_date')->get()->pluck('amount')->all());
+        $this->assertSame('10.50', Enrollment::sole()->charges()->sole()->amount);
     }
 
     public function test_failed_admission_leaves_no_student_or_fee_plan(): void

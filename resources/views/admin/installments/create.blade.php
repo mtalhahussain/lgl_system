@@ -126,10 +126,9 @@
                                     </div>
                                     <div class="col-md-4">
                                         <div class="mb-3">
-                                            <label class="form-label">Transaction Reference</label>
-                                            <input type="text" name="transaction_reference" class="form-control" 
-                                                   placeholder="Auto-generated" value="{{ old('transaction_reference') ?? uniqid('TXN') }}" readonly>
-                                            <small class="text-muted">This will be auto-generated and unique.</small>
+                                            <label class="form-label" for="transaction_reference">Transaction reference (optional)</label>
+                                            <input type="text" id="transaction_reference" name="transaction_reference" class="form-control" maxlength="255"
+                                                   value="{{ old('transaction_reference') }}">
                                         </div>
                                     </div>
                                 </div>

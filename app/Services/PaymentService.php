@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\Enrollment;
+use App\Models\EnrollmentCharge;
 use App\Models\FeeRefund;
 use App\Models\Payment;
 use App\Models\PaymentAllocation;
@@ -44,11 +45,6 @@ class PaymentService
                 }
                 $this->assertReconciled($enrollment);
                 $installments = $enrollment->feeInstallments()->orderBy('due_date')->orderBy('id')->lockForUpdate()->get();
-                $admissionDue = $enrollment->admissionDueMinor();
-                if ($admissionDue > 0 && $installmentId !== null && $installmentId !== $installments->first()?->id) {
-                    throw ValidationException::withMessages(['amount' => 'Pay the admission fee on the first installment before selecting a later one.']);
-                }
-                $admissionPaid = min($minor, $admissionDue);
                 if ($installmentId !== null) {
                     $installments = $installments->where('id', $installmentId);
                 }
@@ -75,7 +71,6 @@ class PaymentService
                     }
                 }
                 $payment = Payment::create(['enrollment_id' => $enrollment->id, 'amount' => Money::decimal($minor),
-                    'admission_fee_amount' => Money::decimal($admissionPaid),
                     'method' => $method, 'reference' => $reference, 'paid_at' => now(), 'received_by' => $actor->id,
                     'receipt_number' => 'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
                     'receipt_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
@@ -83,7 +78,6 @@ class PaymentService
                         'course_level' => $enrollment->batch->course->level,
                         'remaining_dues' => ['balance' => Money::decimal($balance), 'installments' => $pending],
                         'fee_summary' => ['total_fee' => $enrollment->total_fee,
-                            ...(Money::minor($enrollment->admission_fee) ? ['admission_fee' => $enrollment->admission_fee] : []),
                             'discount' => $enrollment->discount_amount,
                             'payable' => Money::decimal($enrollment->payableMinor()),
                             'paid' => Money::decimal(Money::minor($enrollment->net_paid) + $minor),
@@ -118,6 +112,60 @@ class PaymentService
             }
 
             return $existing;
+        }
+    }
+
+    /** Collects an admission fee or transfer charge on its own receipt, outside the level installments. */
+    public function payCharge(int $chargeId, string $amount, string $method, string $key, User $actor, ?string $reference = null): Payment
+    {
+        abort_unless($actor->actsAsAdmin() && $actor->is_active, 403);
+        $minor = Money::minor($amount);
+        if ($minor <= 0 || ! in_array($method, ['cash', 'bank', 'card', 'jazzcash', 'easypaisa', 'online'], true)
+            || ! preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $key)) {
+            throw ValidationException::withMessages(['amount' => 'A positive amount, supported method and valid submission key are required.']);
+        }
+        $payload = hash('sha256', json_encode(['charge', $chargeId, $minor, $method, $reference, $actor->id]));
+        $replay = function () use ($key, $payload) {
+            $existing = Payment::where('submission_key', $key)->first();
+            if ($existing && ! hash_equals($existing->payload_hash, $payload)) {
+                throw ValidationException::withMessages(['submission_key' => 'Submission key was already used for different payment details.']);
+            }
+
+            return $existing;
+        };
+
+        try {
+            return DB::transaction(function () use ($chargeId, $minor, $method, $key, $actor, $reference, $payload, $replay) {
+                $charge = EnrollmentCharge::findOrFail($chargeId);
+                $enrollment = Enrollment::with(['student', 'batch.course'])->lockForUpdate()->findOrFail($charge->enrollment_id);
+                if ($existing = $replay()) {
+                    return $existing;
+                }
+                if ($enrollment->status === 'transferred') {
+                    throw ValidationException::withMessages(['amount' => 'Collect charges on the enrollment it was transferred to.']);
+                }
+                $due = $charge->dueMinor();
+                if ($minor > $due) {
+                    throw ValidationException::withMessages(['amount' => 'Payment exceeds the outstanding '.strtolower($charge->label).'.']);
+                }
+                $payment = Payment::create(['enrollment_id' => $enrollment->id, 'enrollment_charge_id' => $charge->id, 'amount' => Money::decimal($minor),
+                    'method' => $method, 'reference' => $reference, 'paid_at' => now(), 'received_by' => $actor->id,
+                    'receipt_number' => 'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
+                    'receipt_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
+                        'batch_name' => $enrollment->batch->name, 'course_name' => $enrollment->batch->course->name,
+                        'course_level' => $enrollment->batch->course->level,
+                        'charge' => ['type' => $charge->type, 'label' => $charge->label, 'amount' => $charge->amount,
+                            'paid' => Money::decimal($charge->keptMinor() + $minor), 'outstanding' => Money::decimal($due - $minor)],
+                        'institute_name' => institute_name(), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
+                        'timezone' => config('app.timezone')]]);
+                AuditLog::create(['actor_id' => $actor->id, 'action' => 'payment.posted', 'subject_type' => 'payment',
+                    'subject_id' => $payment->id, 'changes' => ['amount' => $payment->amount, 'receipt_number' => $payment->receipt_number,
+                        'charge_id' => $charge->id, 'charge_type' => $charge->type]]);
+
+                return $payment;
+            }, 3);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $exception) {
+            return $replay() ?? throw $exception;
         }
     }
 
@@ -157,8 +205,11 @@ class PaymentService
             if (PaymentReversal::where('payment_id', $payment->id)->exists()) {
                 throw ValidationException::withMessages(['payment' => 'Payment was already reversed.']);
             }
-            if ($enrollment->refunds()->exists()) {
+            if (! $payment->enrollment_charge_id && $enrollment->refunds()->exists()) {
                 throw ValidationException::withMessages(['payment' => 'This enrollment has a refund, so its payments cannot be reversed.']);
+            }
+            if ($payment->enrollment_charge_id && \App\Models\FeeRefund::where('enrollment_charge_id', $payment->enrollment_charge_id)->exists()) {
+                throw ValidationException::withMessages(['payment' => 'This charge has a refund, so its payments cannot be reversed.']);
             }
             $this->assertReconciled($enrollment);
             $reversal = PaymentReversal::create(['payment_id' => $payment->id, 'reversed_by' => $actor->id, 'reason' => trim($reason), 'created_at' => now()]);
@@ -196,8 +247,8 @@ class PaymentService
 
         return DB::transaction(function () use ($enrollment, $basisPoints, $actor, $reason, $refund, $payload, $fixedDiscountMinor, $discountField) {
             $enrollment = Enrollment::lockForUpdate()->findOrFail($enrollment->id);
-            if ($enrollment->enrollment_package_id !== null) {
-                throw ValidationException::withMessages([$discountField => 'Package module prices are fixed by the combined agreement and cannot be edited separately.']);
+            if ($enrollment->enrollment_package_id !== null || $enrollment->level_plan_id !== null) {
+                throw ValidationException::withMessages([$discountField => 'Package and multi-level plan prices are fixed by the combined agreement and cannot be edited separately.']);
             }
             // A repeated submission of the same refund returns the already-applied result.
             if (! empty($refund['submission_key']) && ($existing = FeeRefund::where('submission_key', $refund['submission_key'])->first())) {
@@ -220,10 +271,8 @@ class PaymentService
             if ($newDiscount === $oldDiscount) {
                 throw ValidationException::withMessages([$discountField => 'The discount is unchanged.']);
             }
-            $kept = Money::minor($enrollment->paid_amount) - Money::minor($enrollment->refunded_amount ?? '0');
-            // Only level payments are refundable, even after an earlier admission receipt was reversed.
-            $admissionDue = $enrollment->admissionDueMinor();
-            $levelKept = $kept - (Money::minor($enrollment->admission_fee) - $admissionDue);
+            // Level payments only: admission and transfer charges are never refunded by a discount.
+            $levelKept = Money::minor($enrollment->paid_amount) - Money::minor($enrollment->refunded_amount ?? '0');
             $refundMinor = max(0, $levelKept - ($gross - $newDiscount));
             if ($refundMinor > 0 && empty($refund['method'])) {
                 // Highest % whose rounded discount still leaves the net at or above what the student has paid.
@@ -232,7 +281,7 @@ class PaymentService
                     $maxBasisPoints--;
                 }
                 $max = rtrim(rtrim(intdiv($maxBasisPoints, 100).'.'.str_pad((string) ($maxBasisPoints % 100), 2, '0', STR_PAD_LEFT), '0'), '.');
-                throw ValidationException::withMessages(['refund_method' => 'This student has already paid '.currency_format(Money::decimal($kept))
+                throw ValidationException::withMessages(['refund_method' => 'This student has already paid '.currency_format(Money::decimal($levelKept))
                     .'. This discount needs a refund of '.currency_format(Money::decimal($refundMinor)).': choose how it was refunded, or keep the discount at '
                     .($fixedDiscountMinor === null ? $max.'%' : currency_format(Money::decimal(max(0, $gross - $levelKept)))).' or less.']);
             }
@@ -250,8 +299,7 @@ class PaymentService
             if ($newDiscount > $oldDiscount) {
                 $remaining = $newDiscount - $oldDiscount;
                 foreach ($installments as $installment) {
-                    $reserved = $installment->is($installments->last()) ? $admissionDue : 0;
-                    $cut = min($remaining, Money::minor($installment->outstanding_amount) - $reserved);
+                    $cut = min($remaining, Money::minor($installment->outstanding_amount));
                     if ($cut > 0) {
                         $adjust($installment, -$cut);
                         $remaining -= $cut;

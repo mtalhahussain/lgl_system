@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Models;
+
+use App\Services\EnrollmentService;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * A student's eligibility for consecutive levels (e.g. A1 to B1) at a package price fixed at registration.
+ * Each level is admitted separately once the previous level's batch has completed.
+ */
+class LevelPlan extends Model
+{
+    public const MODES = ['per_level' => 'Pay per level', 'upfront' => 'Full price upfront'];
+
+    public const STATUSES = ['active' => 'Active', 'completed' => 'Completed', 'cancelled' => 'Cancelled'];
+
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return ['price' => 'decimal:2', 'shares' => 'array', 'cancelled_at' => 'datetime'];
+    }
+
+    public function student()
+    {
+        return $this->belongsTo(User::class, 'student_id');
+    }
+
+    public function enrollments()
+    {
+        return $this->hasMany(Enrollment::class);
+    }
+
+    /** Plan levels in order, e.g. ['A1', 'A2', 'B1']. */
+    public function levels(): array
+    {
+        $levels = EnrollmentService::LEVELS;
+        $from = array_search($this->from_level, $levels, true);
+        $to = array_search($this->to_level, $levels, true);
+
+        return array_slice($levels, $from, $to - $from + 1);
+    }
+
+    /** Current (non-transferred) admissions of this plan keyed by level. */
+    public function admissions()
+    {
+        return $this->enrollments->where('status', '!=', 'transferred')
+            ->keyBy(fn ($enrollment) => $enrollment->batch?->course?->level);
+    }
+
+    public function nextLevel(): ?string
+    {
+        $admitted = $this->admissions();
+
+        return collect($this->levels())->first(fn ($level) => ! $admitted->has($level));
+    }
+
+    /** Active plan whose admitted levels are all completed and which still has a level left. */
+    public function isNextDue(): bool
+    {
+        $admitted = $this->admissions();
+
+        return $this->status === 'active' && $this->nextLevel() !== null && $admitted->isNotEmpty()
+            && $admitted->every(fn ($enrollment) => $enrollment->status === 'completed');
+    }
+
+    public function shareFor(string $level): string
+    {
+        return $this->shares[$level]['share'];
+    }
+
+    public function getLabelAttribute(): string
+    {
+        return $this->from_level.' to '.$this->to_level;
+    }
+}

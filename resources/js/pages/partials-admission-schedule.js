@@ -22,9 +22,10 @@ export function init(config) {
         const level = gross - minor(fields.discount_amount.value);
         const admission = minor(fields.admission_fee?.value);
         preview.hidden = !Number.isFinite(level + admission);
-        const first = Math.ceil(level / Number(fields.installments.value)) + admission;
+        const first = Math.ceil(level / Number(fields.installments.value));
         preview.textContent = level < 0 ? 'Discount cannot exceed the level fee.'
-            : 'Total payable ' + money(level + admission) + (customSchedule.checked ? '' : ' / First installment ' + money(first));
+            : 'Level payable ' + money(level) + (customSchedule.checked ? '' : ' / First installment ' + money(first))
+                + (admission > 0 ? ' / Admission fee ' + money(admission) + ' (separate receipt)' : '');
     }
     form.addEventListener('input', updatePreview);
     form.addEventListener('change', updatePreview);

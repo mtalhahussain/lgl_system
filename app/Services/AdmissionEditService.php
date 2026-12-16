@@ -86,17 +86,6 @@ class AdmissionEditService
                     ? 'Keep the same installment total. Use Edit discount to change the agreed fee.'
                     : 'Change the admission date or an unpaid installment before saving.']);
             }
-            $fee = Money::minor($row->admission_fee);
-            if ($fee > 0) {
-                $first = $row->feeInstallments->sortBy([['due_date', 'asc'], ['id', 'asc']])->first();
-                $plan = array_replace($before['schedule'], $changes);
-                $firstDate = $plan[$first->id]['due_date'];
-                foreach ($plan as $id => $item) {
-                    if ([$item['due_date'], $id] < [$firstDate, $first->id] || Money::minor($plan[$first->id]['amount']) < $fee) {
-                        throw ValidationException::withMessages(['schedule' => 'Keep the admission fee in the first installment and its date first.']);
-                    }
-                }
-            }
             if ($dateChanged) {
                 $row->update(['enrollment_date' => $data['admission_date']]);
             }

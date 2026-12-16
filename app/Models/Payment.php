@@ -12,7 +12,7 @@ class Payment extends Model
 
     protected function casts(): array
     {
-        return ['admission_fee_amount' => 'decimal:2', 'amount' => 'decimal:2', 'paid_at' => 'datetime', 'created_at' => 'datetime', 'receipt_details' => 'array'];
+        return ['amount' => 'decimal:2', 'paid_at' => 'datetime', 'created_at' => 'datetime', 'receipt_details' => 'array'];
     }
 
     protected static function booted(): void
@@ -21,9 +21,15 @@ class Payment extends Model
         static::deleting(fn () => throw new \LogicException('Posted payments cannot be deleted.'));
     }
 
-    public function getLevelFeeAmountAttribute(): string
+    public function charge()
     {
-        return \App\Support\Money::decimal(\App\Support\Money::minor($this->amount) - \App\Support\Money::minor($this->admission_fee_amount ?? '0'));
+        return $this->belongsTo(EnrollmentCharge::class, 'enrollment_charge_id');
+    }
+
+    /** What this receipt paid for: the level fee or a separate charge. */
+    public function getPurposeAttribute(): string
+    {
+        return $this->enrollment_charge_id ? ($this->charge?->label ?? 'Charge') : 'Level fee';
     }
 
     public function enrollment()

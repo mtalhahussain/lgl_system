@@ -209,10 +209,18 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class
         ->name('enrollments.withdraw')->middleware('role:admin');
     Route::patch('/enrollments/{enrollment}/discount', [EnrollmentController::class, 'updateDiscount'])
         ->name('enrollments.discount')->middleware('role:admin');
+    Route::get('/level-plans', [\App\Http\Controllers\LevelPlanController::class, 'index'])
+        ->name('level-plans.index')->middleware('role:admin');
+    Route::post('/level-plans/{plan}/next', [\App\Http\Controllers\LevelPlanController::class, 'next'])
+        ->name('level-plans.next')->middleware('role:admin');
+    Route::patch('/level-plans/{plan}/cancel', [\App\Http\Controllers\LevelPlanController::class, 'cancel'])
+        ->name('level-plans.cancel')->middleware('role:admin');
 
     // Fee Management Routes
     Route::post('/enrollments/{enrollment}/payments', [PaymentController::class, 'store'])
         ->name('payments.store')->middleware('role:admin');
+    Route::post('/enrollment-charges/{charge}/payments', [PaymentController::class, 'storeCharge'])
+        ->name('charges.pay')->middleware('role:admin');
     Route::get('/payments/{payment}', [PaymentController::class, 'show'])
         ->name('payments.show')->middleware('role:admin,student');
     Route::post('/payments/{payment}/reverse', [PaymentController::class, 'reverse'])

@@ -1,8 +1,8 @@
-@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id)
+@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id && ! $enrollment->level_plan_id)
     <details class="mt-3 d-print-none" @if(($editingAdmission ?? false) || $errors->hasAny(['discount_amount', 'reason', 'refund_method', 'submission_key'])) open @endif>
         <summary class="fw-semibold summary-sm"><i class="fas fa-tag me-1" aria-hidden="true"></i>Edit discount</summary>
         <form class="mt-3" method="post" action="{{ route('enrollments.discount', $enrollment) }}" data-confirm="Change the discount? The difference is applied to unpaid installments."
-            data-discount-preview data-admission="{{ \App\Support\Money::minor($enrollment->admission_fee) }}" data-admission-due="{{ $enrollment->admissionDueMinor() }}" data-gross="{{ \App\Support\Money::minor($enrollment->total_fee) }}" data-discount="{{ \App\Support\Money::minor($enrollment->discount_amount) }}"
+            data-discount-preview data-gross="{{ \App\Support\Money::minor($enrollment->total_fee) }}" data-discount="{{ \App\Support\Money::minor($enrollment->discount_amount) }}"
             data-kept="{{ \App\Support\Money::minor($enrollment->net_paid) }}"
             data-currency-symbol="{{ setting('currency_symbol', 'Rs.') }}" data-currency-position="{{ setting('currency_position', 'before') }}" data-currency-decimals="{{ setting('currency_decimals', 2) }}">
             @csrf @method('PATCH')
@@ -26,8 +26,6 @@
                         @foreach(\App\Services\PaymentService::REFUND_METHODS as $method => $label)<option value="{{ $method }}" @selected(old('refund_method') === $method)>{{ $label }}</option>@endforeach
                     </select>
                     @error('refund_method')<div class="invalid-feedback d-block mb-2">{{ $message }}</div>@enderror
-                    <label class="form-label" for="refund_reference">Refund reference</label>
-                    <input class="form-control" id="refund_reference" name="refund_reference" maxlength="255" value="{{ old('refund_reference') }}" placeholder="Cheque or transaction number">
                 </fieldset>
             @endif
             <button class="btn btn-outline-primary w-100">Update discount</button>

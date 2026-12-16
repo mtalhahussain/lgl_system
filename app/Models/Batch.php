@@ -195,6 +195,9 @@ class Batch extends Model
             AuditLog::create(['actor_id' => $actorId, 'action' => 'enrollment.status_synced', 'subject_type' => 'enrollment',
                 'subject_id' => $id, 'changes' => ['before' => ['status' => $from], 'after' => ['status' => $to], 'batch_status' => $this->status]]);
         }
+        if ($to === 'completed' && $ids->isNotEmpty()) {
+            app(\App\Services\LevelPlanService::class)->batchCompleted($this);
+        }
 
         return $ids->count();
     }

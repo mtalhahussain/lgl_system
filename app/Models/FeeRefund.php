@@ -21,6 +21,11 @@ class FeeRefund extends Model
         static::deleting(fn () => throw new \LogicException('Refunds cannot be deleted.'));
     }
 
+    public function charge()
+    {
+        return $this->belongsTo(EnrollmentCharge::class, 'enrollment_charge_id');
+    }
+
     public function enrollment()
     {
         return $this->belongsTo(Enrollment::class);

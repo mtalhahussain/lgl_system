@@ -7,6 +7,7 @@
     $canChangeAdmissions = $canViewAdmissions && can_route('enrollments.transfer');
 @endphp
 <x-list.header :icon="$kind === 'students' ? 'fa-users' : 'fa-chalkboard-teacher'" :title="ucfirst($kind)" eyebrow="People" :subtitle="$students ? 'Admitted learners and their batches' : 'Teaching staff and assignments'">
+    @if($students && can_route('level-plans.index'))<a class="btn btn-outline-primary" href="{{ route('level-plans.index') }}"><i class="fas fa-layer-group me-1" aria-hidden="true"></i>Multi-level plans</a>@endif
     <a class="btn btn-primary" href="{{ route($kind.'.create') }}"><i class="fas fa-plus me-1" aria-hidden="true"></i>{{ $students ? 'Student admission' : 'Add teacher' }}</a>
 </x-list.header>
 <x-list.kpis :items="$kpis" />

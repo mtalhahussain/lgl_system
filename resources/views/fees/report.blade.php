@@ -14,11 +14,11 @@
             <tbody>
             @foreach($payments as $payment)
                 <tr><td>{{ $payment->paid_at?->format('d M Y') }}</td><td><a href="{{ route('payments.show', $payment) }}">{{ $payment->receipt_number }}</a></td><td>{{ $payment->enrollment->student->name }}</td>
-                    <td>{{ \App\Http\Controllers\FeeController::METHODS[$payment->method] ?? $payment->method }}</td><td class="num">{{ currency_format($payment->amount) }}</td><td><x-list.status value="paid" label="Payment" /></td></tr>
+                    <td>{{ \App\Http\Controllers\FeeController::METHODS[$payment->method] ?? $payment->method }}</td><td class="num">{{ currency_format($payment->amount) }}<span class="cell-sub">{{ $payment->purpose }}</span></td><td><x-list.status value="paid" label="Payment" /></td></tr>
             @endforeach
             @foreach($reversals as $reversal)
                 <tr><td>{{ $reversal->created_at ? \Illuminate\Support\Carbon::parse($reversal->created_at)->format('d M Y') : '' }}</td><td><a href="{{ route('payments.show', $reversal->payment) }}">{{ $reversal->payment->receipt_number }}</a></td><td>{{ $reversal->payment->enrollment->student->name }}</td>
-                    <td>{{ \App\Http\Controllers\FeeController::METHODS[$reversal->payment->method] ?? $reversal->payment->method }}</td><td class="num">-{{ currency_format($reversal->payment->amount) }}</td><td><x-list.status value="reversed" label="Reversal" /></td></tr>
+                    <td>{{ \App\Http\Controllers\FeeController::METHODS[$reversal->payment->method] ?? $reversal->payment->method }}</td><td class="num">-{{ currency_format($reversal->payment->amount) }}<span class="cell-sub">{{ $reversal->payment->purpose }}</span></td><td><x-list.status value="reversed" label="Reversal" /></td></tr>
             @endforeach
             @foreach($refunds as $refund)
                 <tr><td>{{ $refund->refunded_at?->format('d M Y') }}</td><td><a href="{{ route('refunds.show', $refund) }}">{{ $refund->voucher_number }}</a></td><td>{{ $refund->enrollment->student->name }}</td>

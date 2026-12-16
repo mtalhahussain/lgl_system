@@ -15,7 +15,6 @@ class Enrollment extends Model
         'enrollment_date',
         'status',
         'total_fee',
-        'admission_fee',
         'paid_amount',
         'refunded_amount',
         'discount_amount',
@@ -26,6 +25,7 @@ class Enrollment extends Model
         'dropout_reason',
         'transferred_from_enrollment_id',
         'enrollment_package_id',
+        'level_plan_id',
     ];
 
     protected function casts(): array
@@ -34,7 +34,6 @@ class Enrollment extends Model
             'enrollment_date' => 'date',
             'transfer_date' => 'date',
             'dropout_date' => 'date',
-            'admission_fee' => 'decimal:2',
             'total_fee' => 'decimal:2',
             'paid_amount' => 'decimal:2',
             'refunded_amount' => 'decimal:2',
@@ -46,6 +45,11 @@ class Enrollment extends Model
     public function packagePurchase()
     {
         return $this->belongsTo(EnrollmentPackage::class, 'enrollment_package_id');
+    }
+
+    public function levelPlan()
+    {
+        return $this->belongsTo(LevelPlan::class);
     }
 
     public function batch()
@@ -68,14 +72,31 @@ class Enrollment extends Model
         return $this->hasMany(FeeInstallment::class);
     }
 
+    /** Level fee payments only; charge payments are kept apart. */
     public function payments()
     {
-        return $this->hasMany(Payment::class);
+        return $this->hasMany(Payment::class)->whereNull('enrollment_charge_id');
     }
 
+    public function chargePayments()
+    {
+        return $this->hasMany(Payment::class)->whereNotNull('enrollment_charge_id');
+    }
+
+    public function charges()
+    {
+        return $this->hasMany(EnrollmentCharge::class);
+    }
+
+    public function chargesDueMinor(): int
+    {
+        return $this->charges->sum(fn ($charge) => $charge->dueMinor());
+    }
+
+    /** Level fee refunds only; charge refunds belong to their charge. */
     public function refunds()
     {
-        return $this->hasMany(FeeRefund::class);
+        return $this->hasMany(FeeRefund::class)->whereNull('enrollment_charge_id');
     }
 
     // Scopes
@@ -96,16 +117,7 @@ class Enrollment extends Model
 
     public function payableMinor(): int
     {
-        return \App\Support\Money::minor($this->total_fee) - \App\Support\Money::minor($this->discount_amount)
-            + \App\Support\Money::minor($this->admission_fee ?? '0');
-    }
-
-    public function admissionDueMinor(): int
-    {
-        $fee = \App\Support\Money::minor($this->admission_fee ?? '0');
-
-        return $fee === 0 ? 0 : $fee - $this->payments()->posted()->pluck('admission_fee_amount')
-            ->sum(fn ($amount) => \App\Support\Money::minor($amount));
+        return \App\Support\Money::minor($this->total_fee) - \App\Support\Money::minor($this->discount_amount);
     }
 
     public function getRemainingFeeAttribute()

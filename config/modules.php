@@ -28,9 +28,9 @@ return [
             'delete' => ['students.destroy'],
         ]],
         'enrollments' => ['label' => 'Admissions', 'icon' => 'fa-user-plus', 'actions' => [
-            'view' => ['enrollments.index', 'enrollments.show', 'enrollments.details', 'enrollment-packages.show'],
-            'create' => ['enrollments.create', 'enrollments.store', 'enrollment-packages.create', 'enrollment-packages.store'],
-            'edit' => ['enrollments.update-admission', 'enrollments.transfer', 'enrollments.correct-batch', 'enrollments.withdraw', 'enrollments.discount'],
+            'view' => ['enrollments.index', 'enrollments.show', 'enrollments.details', 'enrollment-packages.show', 'level-plans.index'],
+            'create' => ['enrollments.create', 'enrollments.store', 'enrollment-packages.create', 'enrollment-packages.store', 'level-plans.next'],
+            'edit' => ['level-plans.cancel', 'enrollments.update-admission', 'enrollments.transfer', 'enrollments.correct-batch', 'enrollments.withdraw', 'enrollments.discount'],
         ]],
         'teachers' => ['label' => 'Teachers', 'icon' => 'fa-chalkboard-teacher', 'actions' => [
             'view' => ['teachers.index', 'teachers.show'],
@@ -72,7 +72,7 @@ return [
         ]],
         'fees' => ['label' => 'Fee Management', 'icon' => 'fa-money-bill', 'actions' => [
             'view' => ['fees.index', 'fees.batch', 'fees.student', 'payments.show'],
-            'create' => ['fees.pay', 'payments.store', 'installments.create', 'installments.store'],
+            'create' => ['fees.pay', 'payments.store', 'charges.pay', 'installments.create', 'installments.store'],
             'delete' => ['payments.reverse'],
         ]],
         'materials' => ['label' => 'Books & Materials', 'icon' => 'fa-file-pdf', 'actions' => [

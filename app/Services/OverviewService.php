@@ -28,6 +28,7 @@ class OverviewService
         $refunded = Money::minor((string) \App\Models\FeeRefund::sum('amount'));
         $monthRefunded = Money::minor((string) \App\Models\FeeRefund::whereBetween('refunded_at', [today()->startOfMonth(), now()])->sum('amount'));
         $scheduled = Money::minor((string) FeeInstallment::sum('amount'));
+        $levelPosted = Money::minor((string) Payment::posted()->whereNull('enrollment_charge_id')->sum('amount'));
         $month = Money::minor((string) Payment::whereBetween('paid_at', [today()->startOfMonth(), now()])->sum('amount'));
         $reversed = PaymentReversal::with('payment')->whereBetween('created_at', [today()->startOfMonth(), now()])->get()
             ->sum(fn ($row) => Money::minor($row->payment->amount));
@@ -43,7 +44,7 @@ class OverviewService
         // The schedule still covers refunded amounts (scheduled = net + refunded), so outstanding stays scheduled − posted.
         $monthNet = $month - $reversed - $monthRefunded;
 
-        return ['Net collected' => Money::decimal(max(0, $posted - $refunded)), 'Outstanding' => Money::decimal(max(0, $scheduled - $posted)),
+        return ['Net collected' => Money::decimal(max(0, $posted - $refunded)), 'Outstanding' => Money::decimal(max(0, $scheduled - $levelPosted)),
             'Overdue' => Money::decimal($overdue), 'This month net collected' => ($monthNet < 0 ? '-' : '').Money::decimal(abs($monthNet))];
     }
 

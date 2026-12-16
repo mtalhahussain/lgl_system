@@ -133,7 +133,7 @@
                         @if(can_route('students.index'))
                         <!-- Student Management -->
                         <li class="nav-item">
-                            <a class="nav-link {{ request()->is('students*', 'enrollments*', 'enrollment-packages*') ? 'active' : '' }}"
+                            <a class="nav-link {{ request()->is('students*', 'enrollments*', 'enrollment-packages*', 'level-plans*') ? 'active' : '' }}"
                                href="{{ url('/students') }}">
                                 <i class="fas fa-users me-2"></i>Students
                             </a>
@@ -141,7 +141,7 @@
                         @endif
                         
                         @if(! can_route('students.index') && can_route('enrollments.index'))
-                        <li class="nav-item"><a class="nav-link {{ request()->is('enrollments*', 'enrollment-packages*') ? 'active' : '' }}" href="{{ route('enrollments.index') }}"><i class="fas fa-user-plus me-2" aria-hidden="true"></i>Admissions</a></li>
+                        <li class="nav-item"><a class="nav-link {{ request()->is('enrollments*', 'enrollment-packages*', 'level-plans*') ? 'active' : '' }}" href="{{ route('enrollments.index') }}"><i class="fas fa-user-plus me-2" aria-hidden="true"></i>Admissions</a></li>
                         @endif
 
                         @if(can_route('leads.index'))

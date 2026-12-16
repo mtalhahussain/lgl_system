@@ -38,6 +38,10 @@ class StudentRegistrationService
             'schedule' => 'nullable|array|min:1|max:12',
             'schedule.*.amount' => 'required|decimal:0,2|min:0|max:99999999.99',
             'schedule.*.due_date' => 'required|date_format:Y-m-d',
+            'multi_level' => 'sometimes|boolean',
+            'plan_target_level' => 'exclude_unless:multi_level,1|required|in:'.implode(',', EnrollmentService::LEVELS),
+            'plan_price' => 'exclude_unless:multi_level,1|required|decimal:0,2|gt:0|max:99999999.99',
+            'plan_payment_mode' => 'exclude_unless:multi_level,1|required|in:'.implode(',', array_keys(\App\Models\LevelPlan::MODES)),
         ];
         if ($existing) {
             $student = is_scalar($studentId) ? User::students()->where('is_active', true)->whereKey($studentId)->first() : null;
@@ -102,8 +106,17 @@ class StudentRegistrationService
             }
             if (! empty($data['batch_id'])) {
                 try {
-                    $enrollment = app(EnrollmentService::class)->enrollStudent($student->id, $data['batch_id'], 0, $data['installments'] ?? 1,
-                        $data['schedule'] ?? null, Money::minor((string) ($data['discount_amount'] ?? '0')), admissionMinor: $admission);
+                    if (! empty($data['multi_level'])) {
+                        if (Money::minor((string) ($data['discount_amount'] ?? '0')) > 0) {
+                            throw ValidationException::withMessages(['discount_amount' => 'A multi-level plan sets its own price; leave the discount at 0.']);
+                        }
+                        $enrollment = app(LevelPlanService::class)->start($student->id, (int) $data['batch_id'], $data['plan_target_level'],
+                            Money::minor((string) $data['plan_price']), $data['plan_payment_mode'], (int) ($data['installments'] ?? 1),
+                            $data['schedule'] ?? null, $admission);
+                    } else {
+                        $enrollment = app(EnrollmentService::class)->enrollStudent($student->id, $data['batch_id'], 0, $data['installments'] ?? 1,
+                            $data['schedule'] ?? null, Money::minor((string) ($data['discount_amount'] ?? '0')), admissionMinor: $admission);
+                    }
                     app(EnrollmentService::class)->notifyEnrollment($enrollment);
                 } catch (\InvalidArgumentException $exception) {
                     $field = str_contains($exception->getMessage(), 'Discount amount') ? 'discount_amount' : 'batch_id';

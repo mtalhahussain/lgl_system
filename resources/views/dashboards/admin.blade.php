@@ -17,7 +17,7 @@
         <div class="panel-heading"><h2>Recent admissions</h2><a href="{{ route('students.index') }}" class="link-mini">View all <i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></a></div>
         <div class="table-responsive"><table class="table"><thead><tr><th>STUDENT</th><th>BATCH</th><th>STATUS</th><th></th></tr></thead><tbody>
             @forelse($recent as $row)
-                <tr><td><div class="person-cell"><span class="user-avatar">{{ mb_substr($row->student->name, 0, 1) }}</span><div><strong>{{ $row->student->name }}</strong><small>Enrollment #{{ $row->id }}</small></div></div></td><td>{{ $row->batch->name }}</td><td><span class="status-pill">{{ $row->status }}</span></td><td><a href="{{ \App\Support\EnrollmentLink::detail($row) }}" aria-label="View enrollment for {{ $row->student->name }}" class="text-slate-muted"><i class="fas fa-arrow-right" aria-hidden="true"></i></a></td></tr>
+                <tr><td><div class="person-cell"><span class="user-avatar">{{ mb_substr($row->student->name, 0, 1) }}</span><div><strong>{{ $row->student->name }}</strong><small>{{ $row->student->student_id }} · Enrollment #{{ $row->id }}</small></div></div></td><td>{{ $row->batch->name }}</td><td><span class="status-pill">{{ $row->status }}</span></td><td><a href="{{ \App\Support\EnrollmentLink::detail($row) }}" aria-label="View enrollment for {{ $row->student->name }}" class="text-slate-muted"><i class="fas fa-arrow-right" aria-hidden="true"></i></a></td></tr>
             @empty<tr><td colspan="4" class="empty-state">No admissions yet. Create your first admission to get started.</td></tr>@endforelse
         </tbody></table></div>
     </section>

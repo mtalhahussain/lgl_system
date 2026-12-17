@@ -23,7 +23,7 @@
             </tr></thead>
             <tbody>
             @forelse($records as $record)
-                <tr><td class="cell-main">{{ $record->student->name }}</td><td>{{ $record->classSession->batch->name }}</td>
+                <tr><td class="cell-main">{{ $record->student->name }}<span class="cell-sub">{{ $record->student->student_id }}</span></td><td>{{ $record->classSession->batch->name }}</td>
                     <td>{{ $record->classSession->session_date->format('d M Y') }}</td><td><x-list.status :value="$record->status" /></td></tr>
             @empty
                 <x-list.empty colspan="4" message="No attendance records." />

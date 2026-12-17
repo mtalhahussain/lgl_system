@@ -21,7 +21,7 @@
             <tbody>
             @forelse($enrollments as $enrollment)
                 <tr>
-                    <td><a class="cell-main" href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}">{{ $enrollment->student->name }}</a><span class="cell-sub">{{ $enrollment->student->email }}</span></td>
+                    <td><a class="cell-main" href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}">{{ $enrollment->student->name }}</a><span class="cell-sub">{{ $enrollment->student->student_id }}</span><span class="cell-sub">{{ $enrollment->student->email }}</span></td>
                     <td>{{ $enrollment->batch->course?->name }}@if($enrollment->batch->course?->level) ({{ $enrollment->batch->course?->level }})@endif<span class="cell-sub">{{ $enrollment->batch->name }}</span></td>
                     <td>{{ $enrollment->enrollment_date?->format('d M Y') }}</td>
                     <td><x-list.status :value="$enrollment->status" :label="$statuses[$enrollment->status] ?? null" /></td>

@@ -84,7 +84,7 @@
             <tbody>
             @forelse($records as $record)
                 <tr>
-                    <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($record->student->name, 0, 1) }}</span><strong>{{ $record->student->name }}</strong></div></td>
+                    <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($record->student->name, 0, 1) }}</span><div><strong>{{ $record->student->name }}</strong><span class="cell-sub">{{ $record->student->student_id }}</span></div></div></td>
                     <td><x-list.status :value="$record->status" />@if($record?->auto_marked)<span class="cell-sub"><i class="fas fa-fingerprint" aria-hidden="true"></i> Machine {{ $record->check_in_time?->format('h:i A') }}</span>@endif</td>
                     <td class="cell-sub">{{ $record->notes ?: '—' }}</td>
                 </tr>

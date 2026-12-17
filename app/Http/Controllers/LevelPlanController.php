@@ -17,7 +17,7 @@ class LevelPlanController extends Controller
     public function index(Request $request)
     {
         $status = array_key_exists($request->query('status'), self::FILTERS) ? $request->query('status') : 'due';
-        $plans = LevelPlan::with(['student:id,name,student_id', 'enrollments.batch.course'])
+        $plans = LevelPlan::with(['student:id,name,role', 'enrollments.batch.course'])
             ->where('status', in_array($status, ['due', 'withdrawn'], true) ? 'active' : $status)
             ->when($request->filled('student'), fn ($query) => $query->where('student_id', (int) $request->query('student')))
             ->orderByDesc('id')->get()

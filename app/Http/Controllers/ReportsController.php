@@ -40,7 +40,7 @@ class ReportsController extends Controller
         }
         $reportFilters = FeeController::reportFilters();
         if (in_array($type, ['enrollments', 'student'], true)) {
-            $list = ListQuery::for(Enrollment::with(['student:id,name', 'batch:id,name,course_id', 'batch.course:id,name,level'])
+            $list = ListQuery::for(Enrollment::with(['student:id,name,role', 'batch:id,name,course_id', 'batch.course:id,name,level'])
                 ->when(! empty($filters['start_date']), fn ($query) => $query->whereDate('enrollment_date', '>=', $filters['start_date']))
                 ->when(! empty($filters['end_date']), fn ($query) => $query->whereDate('enrollment_date', '<=', $filters['end_date']))
                 ->when(! empty($filters['batch_id']), fn ($query) => $query->where('batch_id', $filters['batch_id']))
@@ -49,7 +49,7 @@ class ReportsController extends Controller
                 ->filter('status', fn ($query, $status) => $query->where('status', $status), ['active', 'completed', 'dropped', 'transferred'])
                 ->sorts(['date' => 'enrollment_date', 'student' => fn ($query, $direction) => $query->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'enrollments.student_id'), $direction)], '-date');
             if ($list->wantsCsv()) {
-                return $list->csv('enrollment-report', ['Student' => fn ($row) => $row->student?->name, 'Course' => fn ($row) => $row->batch?->course?->name,
+                return $list->csv('enrollment-report', ['Student ID' => fn ($row) => $row->student?->student_id, 'Student' => fn ($row) => $row->student?->name, 'Course' => fn ($row) => $row->batch?->course?->name,
                     'Batch' => fn ($row) => $row->batch?->name, 'Date' => fn ($row) => $row->enrollment_date?->toDateString(), 'Status' => fn ($row) => $row->status]);
             }
             $counts = $list->counts(['active' => "enrollments.status = 'active'", 'completed' => "enrollments.status = 'completed'", 'dropped' => "enrollments.status = 'dropped'"]);
@@ -60,7 +60,7 @@ class ReportsController extends Controller
             return view('admin.reports.enrollments', ['rows' => $list->paginate(25), 'kpis' => $kpis, 'filters' => $reportFilters]);
         }
         abort_unless($type === 'dues', 404);
-        $list = ListQuery::for(FeeInstallment::outstanding()->with(['enrollment.student:id,name', 'enrollment.batch:id,name,course_id', 'enrollment.batch.course:id,name,level', 'allocations.payment.reversal'])
+        $list = ListQuery::for(FeeInstallment::outstanding()->with(['enrollment.student:id,name,role', 'enrollment.batch:id,name,course_id', 'enrollment.batch.course:id,name,level', 'allocations.payment.reversal'])
             ->when(! empty($filters['start_date']), fn ($query) => $query->whereDate('due_date', '>=', $filters['start_date']))
             ->when(! empty($filters['end_date']), fn ($query) => $query->whereDate('due_date', '<=', $filters['end_date']))
             ->when(! empty($filters['batch_id']), fn ($query) => $query->whereHas('enrollment', fn ($enrollment) => $enrollment->where('batch_id', $filters['batch_id'])))
@@ -69,7 +69,7 @@ class ReportsController extends Controller
             ->filter('overdue', fn ($query) => $query->whereDate('due_date', '<', today()), ['1'])
             ->sorts(['due' => 'due_date', 'amount' => 'amount'], 'due');
         if ($list->wantsCsv()) {
-            return $list->csv('dues-report', ['Student' => fn ($row) => $row->enrollment?->student?->name, 'Batch' => fn ($row) => $row->enrollment?->batch?->name,
+            return $list->csv('dues-report', ['Student ID' => fn ($row) => $row->enrollment?->student?->student_id, 'Student' => fn ($row) => $row->enrollment?->student?->name, 'Batch' => fn ($row) => $row->enrollment?->batch?->name,
                 'Due date' => fn ($row) => $row->due_date?->toDateString(), 'Scheduled' => fn ($row) => $row->amount, 'Outstanding' => fn ($row) => $row->outstanding_amount]);
         }
         $debt = app(OverviewService::class)->installmentTotals($list->totalsQuery());

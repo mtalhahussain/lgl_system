@@ -18,7 +18,7 @@
     <div class="admission-student-picker-row">
         <select class="form-select" name="student_id" id="choose_student">
             <option value="">New student</option>
-            @foreach($availableStudents ?? [] as $candidate)<option value="{{ $candidate->id }}" @selected(old('student_id', $selectedStudent->id ?? null) == $candidate->id)>{{ $candidate->name }} — {{ $candidate->email }}</option>@endforeach
+            @foreach($availableStudents ?? [] as $candidate)<option value="{{ $candidate->id }}" @selected(old('student_id', $selectedStudent->id ?? null) == $candidate->id)>{{ $candidate->name }} — {{ $candidate->student_id }} — {{ $candidate->email }}</option>@endforeach
         </select>
         <button class="btn btn-outline-primary" type="submit">Choose</button>
     </div>

@@ -31,7 +31,7 @@
                     $detailId = 'ledger_detail_'.$enrollment->id;
                 @endphp
                 <tr>
-                    <td><span class="cell-main">{{ $enrollment->student->name }}</span><span class="cell-sub">{{ $enrollment->batch->name }}@if($enrollment->batch->course?->level) ({{ $enrollment->batch->course?->level }})@endif · {{ $enrollment->status }}@if(\App\Support\Money::minor($enrollment->discount_amount) > 0) · {{ currency_format($enrollment->discount_amount) }} off @endif</span></td>
+                    <td><span class="cell-main">{{ $enrollment->student->name }}</span><span class="cell-sub">{{ $enrollment->student->student_id }}</span><span class="cell-sub">{{ $enrollment->batch->name }}@if($enrollment->batch->course?->level) ({{ $enrollment->batch->course?->level }})@endif · {{ $enrollment->status }}@if(\App\Support\Money::minor($enrollment->discount_amount) > 0) · {{ currency_format($enrollment->discount_amount) }} off @endif</span></td>
                     <td class="num">{{ currency_format($net) }}</td>
                     <td class="num">{{ currency_format($enrollment->net_paid) }}@if(\App\Support\Money::minor($enrollment->refunded_amount ?? '0') > 0)<span class="cell-sub">after {{ currency_format($enrollment->refunded_amount) }} refund</span>@endif</td>
                     <td class="num"><strong>{{ currency_format($enrollment->remaining_fee) }}</strong>@if($enrollment->chargesDueMinor() > 0)<span class="cell-sub">+ {{ currency_format(\App\Support\Money::decimal($enrollment->chargesDueMinor())) }} charges</span>@endif</td>
@@ -129,7 +129,7 @@
             @forelse($payments as $payment)
                 <tr>
                     <td><a class="cell-main" href="{{ route('payments.show', $payment) }}">{{ $payment->receipt_number }}</a></td>
-                    <td>{{ $payment->enrollment->student->name }}</td>
+                    <td>{{ $payment->enrollment->student->name }}<span class="cell-sub">{{ $payment->enrollment->student->student_id }}</span></td>
                     <td>{{ $payment->paid_at?->format('d M Y h:i A') }}</td>
                     <td>{{ $payment->method }}</td>
                     <td class="num">{{ currency_format($payment->amount) }}<span class="cell-sub">{{ $payment->purpose }}</span></td>
@@ -154,7 +154,7 @@
             @foreach($refunds as $refund)
                 <tr>
                     <td><a class="cell-main" href="{{ route('refunds.show', $refund) }}">{{ $refund->voucher_number }}</a></td>
-                    <td>{{ $refund->enrollment->student->name }}</td>
+                    <td>{{ $refund->enrollment->student->name }}<span class="cell-sub">{{ $refund->enrollment->student->student_id }}</span></td>
                     <td>{{ $refund->refunded_at->format('d M Y h:i A') }}</td>
                     <td>{{ \App\Services\PaymentService::REFUND_METHODS[$refund->method] ?? $refund->method }}</td>
                     <td class="num">− {{ currency_format($refund->amount) }}</td>

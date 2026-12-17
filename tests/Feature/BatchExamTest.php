@@ -402,7 +402,7 @@ class BatchExamTest extends TestCase
         $this->post('/exams', $data)->assertSessionHasNoErrors();
         $exam = BatchExam::sole();
         $this->assertSame(BatchExam::SECTIONS[0], $exam->sections()->sole()->name);
-        $this->get(route('exams.show', $exam))->assertOk()->assertSee('Class Test')->assertDontSee('Schreiben');
+        $this->get(route('exams.show', $exam))->assertOk()->assertSee('Class Test')->assertSee($student->student_id)->assertDontSee('Schreiben');
         $this->post(route('exams.results.store', $exam), ['student_id' => $student->id,
             'marks' => $this->marksFor($exam, 18)])->assertSessionHasNoErrors();
         $result = StudentExamResult::sole();

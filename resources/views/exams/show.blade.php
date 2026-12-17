@@ -44,12 +44,12 @@
         @forelse($students as $student)
             @php $result = $resultsByStudent->get($student->id); $marks = $result?->sectionMarks->keyBy('exam_section_id'); @endphp
             <tr>
-                <td class="cell-main">{{ $student->name }}</td>
+                <td class="cell-main">{{ $student->name }}<span class="cell-sub">{{ $student->student_id }}</span></td>
                 @foreach($exam->sections as $section)
                     @php $m = $marks?->get($section->id); @endphp
                     <td><input class="form-control form-control-sm" type="number" step="0.01" min="0" max="{{ $section->max_marks }}"
                                form="res-{{ $student->id }}" name="marks[{{ $section->id }}]" value="{{ $m?->marks_obtained }}"
-                               aria-label="{{ $student->name }} – {{ $section->name }} marks" class="w-5-5rem"
+                               aria-label="{{ $student->name }} ({{ $student->student_id }}) – {{ $section->name }} marks" class="w-5-5rem"
                                @class(['is-invalid' => $m && ! $m->passed])></td>
                 @endforeach
                 <td>

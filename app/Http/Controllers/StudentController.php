@@ -37,7 +37,7 @@ class StudentController extends Controller
     {
         if (auth()->user()->isTeacher()) {
             $batches = Batch::where('teacher_id', auth()->id())->orderBy('name')->pluck('name', 'id');
-            $list = ListQuery::for(User::students()->select('users.id', 'users.name')
+            $list = ListQuery::for(User::students()->select('users.id', 'users.name', 'users.role')
                 ->whereHas('enrollments.batch', fn ($query) => $query->where('teacher_id', auth()->id())), $request)
                 ->search(['name'])
                 ->filter('batch_id', fn ($query, $id) => $query->whereHas('enrollments', fn ($enrollment) => $enrollment->where('batch_id', $id)), $batches->keys()->all())
@@ -56,7 +56,7 @@ class StudentController extends Controller
             ->filter('batch_id', fn ($query, $id) => $query->whereHas('enrollments', fn ($enrollment) => $enrollment->where('batch_id', $id)), $batches->keys()->all())
             ->sorts(['name' => 'name', 'joined' => 'created_at'], '-joined');
         if ($list->wantsCsv()) {
-            return $list->csv('students', ['Name' => fn ($user) => $user->name, 'Email' => fn ($user) => $user->email,
+            return $list->csv('students', ['Student ID' => fn ($user) => $user->student_id, 'Name' => fn ($user) => $user->name, 'Email' => fn ($user) => $user->email,
                 'Phone' => fn ($user) => $user->phone, 'Batches' => fn ($user) => $user->enrollments->pluck('batch.name')->filter()->implode('; '),
                 'Status' => fn ($user) => $user->is_active ? 'Active' : 'Inactive', 'Joined' => fn ($user) => $user->created_at?->toDateString()]);
         }
@@ -76,7 +76,7 @@ class StudentController extends Controller
         $selectedStudent = $request->filled('student_id')
             ? User::students()->where('is_active', true)->findOrFail($request->student_id) : null;
         return view('admin.people.form', ['kind' => 'students', 'person' => null,
-            'selectedStudent' => $selectedStudent, 'availableStudents' => User::students()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email']),
+            'selectedStudent' => $selectedStudent, 'availableStudents' => User::students()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email', 'role']),
             'batches' => \App\Services\StudentRegistrationService::availableBatches()]);
     }
 
@@ -98,7 +98,7 @@ class StudentController extends Controller
         $this->authorize('view', $student);
 
         if (auth()->user()->isTeacher()) {
-            $student = User::select('id', 'name')->findOrFail($student->id);
+            $student = User::select('id', 'name', 'role')->findOrFail($student->id);
             $enrollments = $student->enrollments()->select('id', 'batch_id', 'student_id', 'enrollment_date', 'status')
                 ->whereHas('batch', fn ($query) => $query->where('teacher_id', auth()->id()))
                 ->with('batch:id,name')->get();

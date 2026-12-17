@@ -62,6 +62,28 @@ class ListPagesTest extends TestCase
         }
     }
 
+    public function test_student_codes_render_on_admin_and_assigned_teacher_screens(): void
+    {
+        $code = $this->student->student_id;
+        $this->actingAs($this->admin);
+        foreach (['/students', '/students/create', '/students/'.$this->student->id,
+            '/enrollments', '/fees', '/fees/reports', '/reports/enrollments', '/reports/dues',
+            '/attendance', '/attendance/reports', '/batches/'.$this->batch->id] as $url) {
+            $this->get($url)->assertOk()->assertSee($code);
+        }
+        foreach (['/students', '/enrollments', '/fees', '/fees/reports', '/reports/enrollments', '/reports/dues', '/attendance/reports'] as $url) {
+            $this->assertStringContainsString($code, $this->get($url.'?export=csv')->assertOk()->streamedContent());
+        }
+
+        $unassigned = User::factory()->create(['role' => 'student']);
+        app(EnrollmentService::class)->enrollStudent($unassigned->id, $this->otherBatch->id, 0, 1);
+        $this->actingAs($this->teacher);
+        foreach (['/students', '/students/'.$this->student->id, '/batches/'.$this->batch->id, '/attendance/reports'] as $url) {
+            $this->get($url)->assertOk()->assertSee($code)->assertDontSee($unassigned->student_id);
+        }
+        $this->get('/students/'.$unassigned->id)->assertForbidden();
+    }
+
     public function test_batch_platform_displays_online_and_filters_both_saved_providers(): void
     {
         $this->batch->update(['meeting_platform' => 'zoom']);

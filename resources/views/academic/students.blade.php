@@ -10,7 +10,7 @@
             <tbody>
             @forelse($students as $student)
                 <tr>
-                    <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($student->name, 0, 1) }}</span><a class="cell-main" href="{{ route('students.show', $student) }}">{{ $student->name }}</a></div></td>
+                    <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($student->name, 0, 1) }}</span><div><a class="cell-main" href="{{ route('students.show', $student) }}">{{ $student->name }}</a><span class="cell-sub">{{ $student->student_id }}</span></div></div></td>
                     <td class="text-end"><a class="btn btn-outline-primary btn-sm" href="{{ route('students.show', $student) }}">View</a></td>
                 </tr>
             @empty

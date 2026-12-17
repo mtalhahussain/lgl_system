@@ -31,7 +31,7 @@
             @forelse($people as $person)
                 <tr>
                     <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($person->name, 0, 1) }}</span>
-                        <div><a class="cell-main" href="{{ route($kind.'.show', $person) }}">{{ $person->name }}</a><span class="cell-sub">{{ $person->email }}</span></div></div></td>
+                        <div><a class="cell-main" href="{{ route($kind.'.show', $person) }}">{{ $person->name }}</a>@if($students)<span class="cell-sub">{{ $person->student_id }}</span>@endif<span class="cell-sub">{{ $person->email }}</span></div></div></td>
                     <td>{{ $person->phone ?: '—' }}</td>
                     @if($students)
                         @php

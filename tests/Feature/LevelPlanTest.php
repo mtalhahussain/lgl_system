@@ -67,6 +67,8 @@ class LevelPlanTest extends TestCase
         $this->assertCount(2, $first->feeInstallments);
         $this->assertSame('admission', $first->charges()->sole()->type);
         $this->assertFalse($plan->fresh()->isNextDue());
+        $this->get('/level-plans?status=active')->assertOk()->assertSee('Plan Learner')
+            ->assertSee(User::findOrFail($plan->student_id)->student_id);
         $this->get('/level-plans')->assertOk()->assertSee('No student is waiting for the next level.');
 
         $this->completeA1();

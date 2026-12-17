@@ -38,7 +38,7 @@
             <tbody>
             @forelse($students as $row)
                 <tr>
-                    <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($row->student->name, 0, 1) }}</span><strong>{{ $row->student->name }}</strong></div></td>
+                    <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($row->student->name, 0, 1) }}</span><div><strong>{{ $row->student->name }}</strong><span class="cell-sub">{{ $row->student->student_id }}</span></div></div></td>
                     <td>{{ $row->enrollment_date?->format('d M Y') }}</td>
                     <td><x-list.status :value="$row->status" /></td>
                     <td class="text-end"><a class="btn btn-icon" href="{{ route('students.show', $row->student) }}" aria-label="Open {{ $row->student->name }}"><i class="fas fa-arrow-right" aria-hidden="true"></i></a></td>

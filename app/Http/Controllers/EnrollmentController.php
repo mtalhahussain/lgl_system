@@ -32,7 +32,7 @@ class EnrollmentController extends Controller
         $courses = \App\Models\Course::orderByRaw('level is null')->orderBy('level')->orderBy('name')->get(['id', 'name', 'level'])
             ->mapWithKeys(fn ($course) => [$course->id => $course->level ?: $course->name]);
         $batches = \App\Models\Batch::orderBy('name')->pluck('name', 'id');
-        $list = ListQuery::for(Enrollment::with(['student:id,name,email', 'batch:id,name,course_id', 'batch.course:id,name,level']), $request)
+        $list = ListQuery::for(Enrollment::with(['student:id,name,email,role', 'batch:id,name,course_id', 'batch.course:id,name,level']), $request)
             ->search(['student.name', 'student.email'])
             ->filter('status', fn ($query, $status) => $query->where('status', $status), array_keys($statuses))
             ->filter('course_id', fn ($query, $id) => $query->whereHas('batch', fn ($batch) => $batch->where('course_id', $id)), $courses->keys()->all())
@@ -41,7 +41,7 @@ class EnrollmentController extends Controller
             ->sorts(['admitted' => 'enrollment_date',
                 'student' => fn ($query, $direction) => $query->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'enrollments.student_id'), $direction)], '-admitted');
         if ($list->wantsCsv()) {
-            return $list->csv('enrollments', ['Student' => fn ($row) => $row->student?->name, 'Email' => fn ($row) => $row->student?->email,
+            return $list->csv('enrollments', ['Student ID' => fn ($row) => $row->student?->student_id, 'Student' => fn ($row) => $row->student?->name, 'Email' => fn ($row) => $row->student?->email,
                 'Course' => fn ($row) => $row->batch?->course?->name, 'Batch' => fn ($row) => $row->batch?->name,
                 'Admitted' => fn ($row) => $row->enrollment_date?->toDateString(), 'Status' => fn ($row) => $statuses[$row->status] ?? $row->status,
                 'Discount %' => fn ($row) => $row->discount_percentage, 'Discount' => fn ($row) => $row->discount_amount,

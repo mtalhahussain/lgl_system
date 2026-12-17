@@ -55,7 +55,7 @@ class FeeController extends Controller
         $chargeDue = fn (string $kind) => \App\Models\EnrollmentCharge::with(['payments.reversal', 'refunds'])
             ->when($kind === 'overdue', fn ($query) => $query->whereDate('created_at', '<', today()))->get()
             ->filter(fn ($charge) => $charge->dueMinor() > 0)->pluck('enrollment_id')->unique()->values()->all();
-        $list = ListQuery::for(Enrollment::with(['student:id,name,email', 'batch:id,name,course_id', 'batch.course:id,name,level', 'feeInstallments.allocations.payment.reversal', 'charges.payments.reversal'])
+        $list = ListQuery::for(Enrollment::with(['student:id,name,email,role', 'batch:id,name,course_id', 'batch.course:id,name,level', 'feeInstallments.allocations.payment.reversal', 'charges.payments.reversal'])
             ->when($student, fn ($query) => $query->where('student_id', $student->id))
             ->when($batch, fn ($query) => $query->where('batch_id', $batch->id)), $request)
             ->search(['student.name', 'student.email'])
@@ -72,7 +72,7 @@ class FeeController extends Controller
                 'student' => fn ($query, $direction) => $query->orderBy(User::select('name')->whereColumn('users.id', 'enrollments.student_id'), $direction),
                 'balance' => fn ($query, $direction) => $query->orderByRaw('(enrollments.total_fee - enrollments.discount_amount - enrollments.paid_amount + enrollments.refunded_amount) '.$direction)], '-admitted');
         if ($list->wantsCsv()) {
-            return $list->csv('fee-ledger', ['Student' => fn ($row) => $row->student?->name, 'Batch' => fn ($row) => $row->batch?->name,
+            return $list->csv('fee-ledger', ['Student ID' => fn ($row) => $row->student?->student_id, 'Student' => fn ($row) => $row->student?->name, 'Batch' => fn ($row) => $row->batch?->name,
                 'Net agreed' => fn ($row) => Money::decimal(max(0, $row->payableMinor())),
                 'Paid' => fn ($row) => $row->net_paid, 'Outstanding' => fn ($row) => $row->remaining_fee,
                 'Next due' => fn ($row) => $row->feeInstallments->sortBy('due_date')->first(fn ($item) => Money::minor($item->outstanding_amount) > 0)?->due_date?->toDateString()]);
@@ -88,12 +88,12 @@ class FeeController extends Controller
         $filters = $global ? [['name' => 'batch_id', 'label' => 'Batch', 'options' => $batches], ['name' => 'due', 'label' => 'Balance', 'options' => $dueStatuses]]
             : [['name' => 'due', 'label' => 'Balance', 'options' => $dueStatuses]];
         $enrollments = $list->paginate();
-        $payments = Payment::with(['enrollment.student:id,name', 'reversal', 'charge'])
+        $payments = Payment::with(['enrollment.student:id,name,role', 'reversal', 'charge'])
             ->when($student, fn ($query) => $query->whereHas('enrollment', fn ($enrollment) => $enrollment->where('student_id', $student->id)))
             ->when($batch, fn ($query) => $query->whereHas('enrollment', fn ($enrollment) => $enrollment->where('batch_id', $batch->id)))
             ->orderByDesc('id')->paginate(20, ['*'], 'payments_page')->withQueryString();
 
-        $refunds = FeeRefund::with('enrollment.student:id,name')
+        $refunds = FeeRefund::with('enrollment.student:id,name,role')
             ->when($student, fn ($query) => $query->whereHas('enrollment', fn ($enrollment) => $enrollment->where('student_id', $student->id)))
             ->when($batch, fn ($query) => $query->whereHas('enrollment', fn ($enrollment) => $enrollment->where('batch_id', $batch->id)))
             ->orderByDesc('id')->paginate(20, ['*'], 'refunds_page')->withQueryString();
@@ -134,19 +134,19 @@ class FeeController extends Controller
             ->when(! empty($data['method']), fn ($query) => $query->where('method', $data['method']));
         if ($request->query('export') === 'csv') {
             $rows = (function () use ($paymentQuery, $reversalQuery, $refundQuery) {
-                foreach ((clone $paymentQuery)->with(['enrollment.student:id,name', 'charge'])->orderBy('paid_at')->lazy(500) as $payment) {
-                    yield [$payment->paid_at?->format('Y-m-d H:i'), 'Payment', $payment->receipt_number, $payment->enrollment->student->name, $payment->method, $payment->purpose, $payment->amount];
+                foreach ((clone $paymentQuery)->with(['enrollment.student:id,name,role', 'charge'])->orderBy('paid_at')->lazy(500) as $payment) {
+                    yield [$payment->paid_at?->format('Y-m-d H:i'), 'Payment', $payment->receipt_number, $payment->enrollment->student->name, $payment->enrollment->student->student_id, $payment->method, $payment->purpose, $payment->amount];
                 }
-                foreach ((clone $reversalQuery)->with(['payment.enrollment.student:id,name', 'payment.charge'])->orderBy('payment_reversals.id')->lazy(500) as $reversal) {
-                    yield [$reversal->created_at ? Carbon::parse($reversal->created_at)->format('Y-m-d H:i') : '', 'Reversal', $reversal->payment->receipt_number, $reversal->payment->enrollment->student->name,
+                foreach ((clone $reversalQuery)->with(['payment.enrollment.student:id,name,role', 'payment.charge'])->orderBy('payment_reversals.id')->lazy(500) as $reversal) {
+                    yield [$reversal->created_at ? Carbon::parse($reversal->created_at)->format('Y-m-d H:i') : '', 'Reversal', $reversal->payment->receipt_number, $reversal->payment->enrollment->student->name, $reversal->payment->enrollment->student->student_id,
                         $reversal->payment->method, $reversal->payment->purpose, '-'.$reversal->payment->amount];
                 }
-                foreach ((clone $refundQuery)->with(['enrollment.student:id,name', 'charge'])->orderBy('refunded_at')->lazy(500) as $refund) {
-                    yield [$refund->refunded_at?->format('Y-m-d H:i'), 'Refund', $refund->voucher_number, $refund->enrollment->student->name, $refund->method, $refund->charge?->label ?? 'Level fee', '-'.$refund->amount];
+                foreach ((clone $refundQuery)->with(['enrollment.student:id,name,role', 'charge'])->orderBy('refunded_at')->lazy(500) as $refund) {
+                    yield [$refund->refunded_at?->format('Y-m-d H:i'), 'Refund', $refund->voucher_number, $refund->enrollment->student->name, $refund->enrollment->student->student_id, $refund->method, $refund->charge?->label ?? 'Level fee', '-'.$refund->amount];
                 }
             })();
 
-            return ListQuery::download('fee-collections', ['Date', 'Entry', 'Receipt', 'Student', 'Method', 'Fee type', 'Amount'], $rows);
+            return ListQuery::download('fee-collections', ['Date', 'Entry', 'Receipt', 'Student', 'Student ID', 'Method', 'Fee type', 'Amount'], $rows);
         }
         $paid = Money::minor((string) (clone $paymentQuery)->sum('amount'));
         $reversed = Money::minor((string) (clone $reversalQuery)->join('payments', 'payments.id', '=', 'payment_reversals.payment_id')->sum('payments.amount'));
@@ -171,9 +171,9 @@ class FeeController extends Controller
             ['label' => 'Multi-level packages', 'value' => $formatNet($planNet), 'icon' => 'fa-layer-group', 'note' => 'Upfront plan payments, net of reversals and refunds'],
             ['label' => 'Level fees', 'value' => $formatNet($levelNet), 'icon' => 'fa-graduation-cap', 'note' => 'Net of reversals and refunds'],
             ['label' => 'Net collected', 'value' => currency_format($net), 'icon' => 'fa-coins', 'note' => $start->format('d M Y').' – '.$end->format('d M Y')]];
-        $payments = $paymentQuery->with(['enrollment.student:id,name', 'reversal', 'charge'])->orderBy('paid_at')->paginate(50)->withQueryString();
-        $reversals = $reversalQuery->with(['payment.enrollment.student:id,name', 'payment.charge'])->orderBy('payment_reversals.id')->paginate(50, ['*'], 'reversals_page')->withQueryString();
-        $refunds = $refundQuery->with('enrollment.student:id,name')->orderBy('refunded_at')->paginate(50, ['*'], 'refunds_page')->withQueryString();
+        $payments = $paymentQuery->with(['enrollment.student:id,name,role', 'reversal', 'charge'])->orderBy('paid_at')->paginate(50)->withQueryString();
+        $reversals = $reversalQuery->with(['payment.enrollment.student:id,name,role', 'payment.charge'])->orderBy('payment_reversals.id')->paginate(50, ['*'], 'reversals_page')->withQueryString();
+        $refunds = $refundQuery->with('enrollment.student:id,name,role')->orderBy('refunded_at')->paginate(50, ['*'], 'refunds_page')->withQueryString();
         $filters = [['name' => 'year', 'label' => 'Year', 'options' => self::collectionYears()],
             ['name' => 'month', 'label' => 'Month', 'options' => self::MONTHS],
             ['name' => 'batch_id', 'label' => 'Batch', 'options' => Batch::orderBy('name')->pluck('name', 'id')],

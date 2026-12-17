@@ -45,7 +45,8 @@ class AttendanceController extends Controller
         $visible = ClassSession::whereIn('batch_id', $this->batches()->select('id'));
         $batches = $this->batches()->orderBy('name')->pluck('name', 'id');
         $students = User::students()->whereHas('enrollments', fn ($query) => $query->whereIn('batch_id', $batches->keys()))
-            ->orderBy('name')->pluck('name', 'id');
+            ->orderBy('name')->get(['id', 'name', 'role'])
+            ->mapWithKeys(fn ($student) => [$student->id => $student->name.' — '.$student->student_id]);
         $selectedStudent = $students->has((int) $request->query('student_id')) ? (int) $request->query('student_id') : null;
         if ($selectedStudent) {
             $visible->whereHas('batch.enrollments', fn ($query) => $query->where('student_id', $selectedStudent)
@@ -132,7 +133,7 @@ class AttendanceController extends Controller
     public function show(ClassSession $session)
     {
         $this->authorize('view', $session->batch);
-        $session->load(['batch.course:id,name,level', 'attendances.student:id,name']);
+        $session->load(['batch.course:id,name,level', 'attendances.student:id,name,role']);
 
         $session->load(['makeupFor', 'makeupClasses', 'teachingRecorder:id,name']);
         $teacherPunches = BiometricPunch::where('user_id', $session->batch->teacher_id)->whereNotNull('user_id')
@@ -183,7 +184,7 @@ class AttendanceController extends Controller
     {
         $data = $request->validate(['start_date' => 'nullable|date', 'end_date' => 'nullable|date|after_or_equal:start_date', 'batch_id' => 'nullable|integer']);
         $statuses = ['present' => 'Present', 'late' => 'Late', 'absent' => 'Absent', 'excused' => 'Excused'];
-        $query = Attendance::with(['student:id,name', 'classSession.batch:id,name'])
+        $query = Attendance::with(['student:id,name,role', 'classSession.batch:id,name'])
             ->whereHas('classSession', fn ($query) => $query->where('status', '!=', 'cancelled')->whereIn('batch_id', $this->batches()->select('id'))
                 ->when(! empty($data['start_date']), fn ($query) => $query->whereDate('session_date', '>=', $data['start_date']))
                 ->when(! empty($data['end_date']), fn ($query) => $query->whereDate('session_date', '<=', $data['end_date']))
@@ -196,7 +197,7 @@ class AttendanceController extends Controller
             ->sorts(['date' => fn ($query, $direction) => $query->orderBy(ClassSession::select('session_date')->whereColumn('class_sessions.id', 'attendances.class_session_id'), $direction),
                 'student' => fn ($query, $direction) => $query->orderBy(User::select('name')->whereColumn('users.id', 'attendances.student_id'), $direction)], '-date');
         if ($list->wantsCsv()) {
-            return $list->csv('attendance', ['Student' => fn ($row) => $row->student?->name, 'Batch' => fn ($row) => $row->classSession?->batch?->name,
+            return $list->csv('attendance', ['Student ID' => fn ($row) => $row->student?->student_id, 'Student' => fn ($row) => $row->student?->name, 'Batch' => fn ($row) => $row->classSession?->batch?->name,
                 'Date' => fn ($row) => $row->classSession?->session_date?->toDateString(), 'Status' => fn ($row) => $row->status]);
         }
         $records = $list->paginate(25);

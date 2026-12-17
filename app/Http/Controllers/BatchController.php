@@ -110,7 +110,7 @@ class BatchController extends Controller
         $batch = Batch::select('id', 'name', 'course_id', 'teacher_id', 'start_date', 'end_date', 'status', 'max_students', 'meeting_platform', 'meeting_link')->findOrFail($batch->id);
         $batch->load(['course:id,name,level', 'teacher:id,name', 'schedules']);
         $students = Enrollment::where('batch_id', $batch->id)->whereIn('status', ['active', 'completed'])
-            ->with('student:id,name')->get(['id', 'student_id', 'enrollment_date', 'status'])
+            ->with('student:id,name,role')->get(['id', 'student_id', 'enrollment_date', 'status'])
             ->sortBy(fn ($row) => $row->student?->name)->values();
         $sessions = ClassSession::where('batch_id', $batch->id)->where('status', '!=', 'cancelled')
             ->select('id', 'topic', 'session_date', 'start_time', 'end_time', 'status')->orderBy('session_date')->orderBy('start_time')->get();

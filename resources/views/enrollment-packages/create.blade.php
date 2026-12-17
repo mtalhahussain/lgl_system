@@ -12,7 +12,7 @@
                 <label class="form-label required" for="student_id">Existing student</label>
                 <select class="form-select mb-3" id="student_id" name="student_id" required>
                     <option value="">Choose student</option>
-                    @foreach($students as $student)<option value="{{ $student->id }}" data-meta="{{ $student->email }}" @selected(old('student_id') == $student->id)>{{ $student->name }}</option>@endforeach
+                    @foreach($students as $student)<option value="{{ $student->id }}" data-meta="{{ $student->email }}" @selected(old('student_id') == $student->id)>{{ $student->name }} — {{ $student->student_id }}</option>@endforeach
                 </select>
                 @forelse($levels as $index => $level)
                     <label class="form-label" for="batch_{{ $level }}">{{ $level }} batch</label>

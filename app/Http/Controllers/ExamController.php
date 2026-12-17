@@ -210,7 +210,7 @@ class ExamController extends Controller
         $students = User::students()
             ->whereHas('enrollments', fn ($q) => $q->where('batch_id', $exam->batch_id)
                 ->whereIn('status', ['active', 'completed']))
-            ->orderBy('name')->get(['id', 'name']);
+            ->orderBy('name')->get(['id', 'name', 'role']);
 
         $resultsByStudent = $exam->results->keyBy('student_id');
 

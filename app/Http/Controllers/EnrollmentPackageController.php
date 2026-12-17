@@ -12,7 +12,7 @@ class EnrollmentPackageController extends Controller
 {
     public function create()
     {
-        $students = User::students()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email']);
+        $students = User::students()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email', 'role']);
         $batches = Batch::with(['course', 'teacher:id,name'])->withCount('activeEnrollments')
             ->whereIn('status', ['upcoming', 'ongoing'])
             ->whereHas('course', fn ($query) => $query->where('is_active', true))

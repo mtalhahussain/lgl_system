@@ -247,7 +247,7 @@ class ClassSessionController extends Controller
             abort(403, 'You can only view sessions for your assigned batches.');
         }
 
-        $classSession->load(['batch.course:id,name,level', 'batch.teacher:id,name', 'attendances.student:id,name', 'makeupClasses', 'makeupFor', 'teachingRecorder:id,name']);
+        $classSession->load(['batch.course:id,name,level', 'batch.teacher:id,name', 'attendances.student:id,name,role', 'makeupClasses', 'makeupFor', 'teachingRecorder:id,name']);
 
         $teacherPunches = \App\Models\BiometricPunch::where('user_id', $classSession->batch->teacher_id)->whereNotNull('user_id')
             ->where('result', 'teacher')->whereDate('punched_at', $classSession->session_date->toDateString())
@@ -433,7 +433,7 @@ class ClassSessionController extends Controller
             abort(403, 'You can only mark attendance for your assigned batches.');
         }
 
-        $eligibleEnrollments = $classSession->eligibleEnrollments()->with('student:id,name')->get();
+        $eligibleEnrollments = $classSession->eligibleEnrollments()->with('student:id,name,role')->get();
 
         return view('admin.class-sessions.attendance', compact('classSession', 'eligibleEnrollments'));
     }

@@ -2,7 +2,7 @@
 @section('title', 'Enrollment #'.$enrollment->id)
 @section('content')
 @php $statusLabel = $enrollment->status === 'dropped' ? 'withdrawn' : null; @endphp
-<x-show.hero icon="fa-file-signature" :eyebrow="'Enrollment #'.$enrollment->id" :title="$enrollment->student->name" :status="$enrollment->status" :status-label="$statusLabel">
+<x-show.hero icon="fa-file-signature" :eyebrow="$enrollment->student->student_id.' · Enrollment #'.$enrollment->id" :title="$enrollment->student->name" :status="$enrollment->status" :status-label="$statusLabel">
     <x-slot:meta>
         <span><i class="fas fa-layer-group" aria-hidden="true"></i><a href="{{ route('batches.show', $enrollment->batch) }}">{{ $enrollment->batch->name }}</a> · {{ $enrollment->batch->course->name }}</span>
         <span><i class="fas fa-calendar" aria-hidden="true"></i>Enrolled {{ $enrollment->enrollment_date?->format('d M Y') }}</span>

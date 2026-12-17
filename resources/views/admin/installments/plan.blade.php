@@ -10,7 +10,7 @@
                 <label class="form-label required" for="enrollment_id">Enrollment without a schedule</label>
                 <select class="form-select" id="enrollment_id" name="enrollment_id" required data-combobox="Search student or batch…">
                     @foreach($enrollments as $enrollment)
-                        <option value="{{ $enrollment->id }}" data-meta="{{ $enrollment->batch->name }} · net {{ currency_format(\App\Support\Money::decimal(max(0, $enrollment->payableMinor()))) }}" @selected(old('enrollment_id') == $enrollment->id)>{{ $enrollment->student->name }} — {{ $enrollment->batch->name }}</option>
+                        <option value="{{ $enrollment->id }}" data-meta="{{ $enrollment->batch->name }} · net {{ currency_format(\App\Support\Money::decimal(max(0, $enrollment->payableMinor()))) }}" @selected(old('enrollment_id') == $enrollment->id)>{{ $enrollment->student->name }} — {{ $enrollment->student->student_id }} — {{ $enrollment->batch->name }}</option>
                     @endforeach
                 </select>
             </div>

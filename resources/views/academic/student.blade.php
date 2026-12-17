@@ -1,7 +1,7 @@
 @extends('layouts.admin')
 @section('title', $student->name)
 @section('content')
-<x-show.hero icon="fa-user-graduate" eyebrow="Student · your batches" :title="$student->name">
+<x-show.hero icon="fa-user-graduate" :eyebrow="$student->student_id.' · your batches'" :title="$student->name">
     <a class="btn btn-primary" href="{{ route('attendance.student', $student) }}"><i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>Attendance</a>
 </x-show.hero>
 <section class="panel" aria-labelledby="enrollments-heading">

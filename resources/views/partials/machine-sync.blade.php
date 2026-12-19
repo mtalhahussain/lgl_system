@@ -37,12 +37,15 @@
             @endforeach
         </ul>
     @endif
-    @if($canSync)
+    @if($canSync && can_route('biometric.resync-user'))
         <form method="post" action="{{ route('biometric.resync-user', $person) }}">
             @csrf
             <button class="btn btn-outline-secondary btn-sm" type="submit"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Sync now</button>
         </form>
         <div class="form-text">Re-sends this person to the machines on the bridge PC's next run.</div>
+    @elseif(! $person->is_active && can_route('biometric.resync-user'))
+        <button class="btn btn-outline-secondary btn-sm" type="button" disabled>Sync now</button>
+        <div class="form-text">This account is inactive, so it cannot be sent to attendance machines. Enable Active account in Edit and save to queue this person automatically.</div>
     @endif
 </div>
 @endif

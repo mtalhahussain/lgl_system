@@ -96,6 +96,7 @@ class User extends Authenticatable
         'employee_id',
         'is_active',
         'password',
+        'must_change_password',
         'hire_date',
         'bio',
         'salary_type',
@@ -133,6 +134,7 @@ class User extends Authenticatable
             'experience_years' => 'integer',
             'is_active' => 'boolean',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
         ];
     }
 
@@ -228,6 +230,11 @@ class User extends Authenticatable
     public function isStaff()
     {
         return $this->role === 'staff';
+    }
+
+    public function requiresPasswordChange(): bool
+    {
+        return in_array($this->role, ['teacher', 'student'], true) && $this->must_change_password;
     }
 
     /**

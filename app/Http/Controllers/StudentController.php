@@ -161,7 +161,7 @@ class StudentController extends Controller
                 'emergency_contact', 'is_active',
             ]));
             if ($request->filled('password')) {
-                $student->update(['password' => $request->password]);
+                $student->update(['password' => $request->password, 'must_change_password' => true]);
             }
         });
 

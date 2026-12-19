@@ -48,6 +48,10 @@ class AuthController extends Controller
 
             RateLimiter::clear($throttleKey);
 
+            if ($user->requiresPasswordChange()) {
+                return redirect()->route('password.required');
+            }
+
             // Redirect based on user role
             switch ($user->role) {
                 case 'admin':

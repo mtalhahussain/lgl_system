@@ -83,6 +83,7 @@ class AccountController extends Controller
             $attributes['is_active'] = $request->boolean('is_active', true);
             // No shared/default password: blank stores a random, undisclosed hash; a usable one can be set later.
             $attributes['password'] = Hash::make(filled($data['password'] ?? null) ? $data['password'] : Str::random(64));
+            $attributes['must_change_password'] = in_array($role, ['teacher', 'student'], true) && filled($data['password'] ?? null);
             if (! $signsIn) {
                 // Staff without sign-in; email is a required column, so it gets an unusable placeholder.
                 $attributes['email'] = 'staff-'.Str::uuid().'@staff.invalid';

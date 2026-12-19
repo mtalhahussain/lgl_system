@@ -79,6 +79,7 @@ class TeacherController extends Controller
         ]);
         DB::transaction(function () use ($data, $request) {
             $data['role'] = 'teacher';
+            $data['must_change_password'] = filled($data['password'] ?? null);
             $data['password'] = ! empty($data['password']) ? $data['password'] : Str::random(64);
             $data['is_active'] = $request->boolean('is_active', true);
             $data['experience_years'] = $data['experience_years'] ?? 0;
@@ -141,6 +142,8 @@ class TeacherController extends Controller
         ]);
         if (empty($data['password'])) {
             unset($data['password']);
+        } else {
+            $data['must_change_password'] = true;
         }
         if ($teacher->is_active && array_key_exists('is_active', $data) && ! $data['is_active'] && $teacher->hasOpenBatches()) {
             throw ValidationException::withMessages(['is_active' => "Reassign this teacher's active and upcoming batches before deactivating them."]);

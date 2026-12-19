@@ -3,7 +3,10 @@
 @section('content')
 <x-list.header icon="fa-clipboard-check" title="Attendance" :eyebrow="$tab === 'team' ? 'Teachers & Staff' : ucfirst($tab)" subtitle="Daily machine punches for the selected dates. No punch does not automatically mean absent; payroll is not affected." />
 @include('partials.attendance-tabs')
-<x-list.kpis :items="$kpis" />
+<div data-page-module="team-attendance" data-refresh-url="{{ request()->fullUrl() }}">
+    <p class="small text-muted" data-attendance-status role="status">Updates automatically every 10 seconds.</p>
+    <div data-attendance-kpis><x-list.kpis :items="$kpis" /></div>
+</div>
 <form method="get" class="panel row g-2 align-items-end mb-4 pad-panel">
     @if($tab !== 'team')<input type="hidden" name="tab" value="{{ $tab }}">@endif
     <div class="col-sm-3"><label class="form-label" for="from">From</label><input class="form-control" type="date" id="from" name="from" value="{{ $from }}" required></div>
@@ -16,7 +19,7 @@
     </div>
     <div class="col-sm-2"><button class="btn btn-primary w-100">Show</button></div>
 </form>
-<div class="panel list-panel">
+<div class="panel list-panel" data-attendance-table>
     <div class="table-responsive">
         <table class="table list-table">
             <thead><tr><th scope="col">Date</th><th scope="col">Person</th><th scope="col" title="First recorded machine punch">Check-in</th><th scope="col" title="Last recorded machine punch">Check-out</th><th scope="col" class="num">Punches</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
@@ -29,9 +32,9 @@
                     <td>{{ $day->punches > 1 ? \Illuminate\Support\Carbon::parse($day->last_out)->format('h:i:s A') : '—' }}</td>
                     <td class="num">{{ $day->punches }}</td>
                     <td><x-list.status value="active" :label="$day->punches > 1 ? 'Punches recorded' : 'Single punch'" /></td>
-                    <td class="text-end"><button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#punches_{{ $day->user_id }}_{{ $loop->index }}" aria-expanded="false" aria-controls="punches_{{ $day->user_id }}_{{ $loop->index }}">Details</button></td>
+                    <td class="text-end"><button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#punches_{{ $day->user_id }}_{{ $day->day }}" aria-expanded="false" aria-controls="punches_{{ $day->user_id }}_{{ $day->day }}">Details</button></td>
                 </tr>
-                <tr class="detail-row"><td colspan="7" class="p-0"><div class="collapse" id="punches_{{ $day->user_id }}_{{ $loop->index }}"><div class="detail-body">
+                <tr class="detail-row"><td colspan="7" class="p-0"><div class="collapse" id="punches_{{ $day->user_id }}_{{ $day->day }}"><div class="detail-body">
                     <h2 class="h6">Recorded punches · {{ $teachers[$day->user_id] }}</h2>
                     <ul class="list-unstyled mb-0">
                         @foreach($punchDetails->get($day->user_id.'|'.$day->day, collect()) as $punch)

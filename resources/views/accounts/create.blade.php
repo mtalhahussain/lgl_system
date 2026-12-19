@@ -82,6 +82,7 @@
     <div class="form-section">
         <h2 class="form-section-title">Password (optional)</h2>
         <p class="form-section-note">Leave blank to create the account without a usable password; set one later from the person's edit page.</p>
+        <p class="form-section-note">Teachers and students must replace an Admin-provided password before accessing their portal.</p>
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label" for="password">Password</label>

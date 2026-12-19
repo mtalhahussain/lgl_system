@@ -214,6 +214,7 @@
     <div class="form-section">
         <h2 class="form-section-title">Sign-in</h2>
         <p class="form-section-note">{{ $person ? 'Password is optional. Leave blank to keep the current password.' : 'Password is optional. Leave blank to set it later before the first sign-in.' }} If entered, use at least 8 characters and confirm it.</p>
+        <p class="form-section-note">Any password you set here is temporary. The teacher or student must change it before accessing their portal.</p>
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label" for="password">{{ $person ? 'New password' : 'Password' }} (optional)</label>

@@ -50,6 +50,7 @@ class PeopleAndCourseTest extends TestCase
         $student = User::where('email', 'new.student@lgl.com')->sole();
         $this->assertSame('student', $student->role);
         $this->assertTrue(Hash::check('strong-password', $student->password));
+        $this->assertTrue($student->must_change_password);
         $this->assertStringStartsWith('STD', $student->student_id);
         $this->get('/students?search=new.student')->assertOk()->assertSee('new.student@lgl.com');
         $this->get('/students/'.$student->id.'/edit')->assertOk();
@@ -64,6 +65,7 @@ class PeopleAndCourseTest extends TestCase
         $this->post('/teachers', $this->personData('new.teacher@lgl.com'))->assertRedirect('/teachers');
         $teacher = User::where('email', 'new.teacher@lgl.com')->sole();
         $this->assertSame('teacher', $teacher->role);
+        $this->assertTrue($teacher->must_change_password);
         $this->assertNotEmpty($teacher->employee_id);
         $this->get('/teachers/'.$teacher->id.'/edit')->assertOk();
         $this->put('/teachers/'.$teacher->id, $this->personData('edited.teacher@lgl.com'))->assertRedirect('/teachers/'.$teacher->id);
@@ -78,6 +80,7 @@ class PeopleAndCourseTest extends TestCase
             $this->post('/'.$resource, $data + ['password' => '', 'password_confirmation' => ''])->assertRedirect('/'.$resource);
             $person = User::where('email', $data['email'])->sole();
             $this->assertNotEmpty($person->password);
+            $this->assertFalse($person->must_change_password);
             $this->assertNotSame('', $person->password);
             $this->assertFalse(Hash::check('', $person->password));
             $this->assertFalse(Hash::check('password', $person->password));
@@ -86,8 +89,15 @@ class PeopleAndCourseTest extends TestCase
             $this->assertSame($hash, $person->fresh()->password);
             $this->put('/'.$resource.'/'.$person->id, $data + ['password' => 'chosen-password', 'password_confirmation' => 'chosen-password'])->assertRedirect();
             $this->assertTrue(Hash::check('chosen-password', $person->fresh()->password));
+            $this->assertTrue($person->fresh()->must_change_password);
+            // A later blank Admin edit must not re-arm an already completed change.
+            $person->refresh()->update(['must_change_password' => false]);
             $this->put('/'.$resource.'/'.$person->id, $data)->assertRedirect();
             $this->assertTrue(Hash::check('chosen-password', $person->fresh()->password));
+            $this->assertFalse($person->fresh()->must_change_password);
+            $this->put('/'.$resource.'/'.$person->id, $data + ['password' => 'reset-password', 'password_confirmation' => 'reset-password'])
+                ->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertTrue($person->fresh()->must_change_password);
             $this->post('/'.$resource, array_replace($data, ['email' => 'omitted.'.$role.'@lgl.com']))->assertRedirect();
             $this->assertNotEmpty(User::where('email', 'omitted.'.$role.'@lgl.com')->sole()->password);
         }

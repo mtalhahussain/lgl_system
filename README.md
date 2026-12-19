@@ -1,5 +1,9 @@
 # LGL institute management
 
+Machine sync requires an active account. Inactive profiles show a disabled Sync now button with guidance to enable Active account in Edit; saving activation automatically queues the person when a machine is active. Active profiles can sync even before their first queue entry or confirmed machine number.
+
+Teacher/Staff attendance tabs update punches, check-in/check-out and totals automatically every 10 seconds while visible. Filters and expanded punch details are preserved. Device punches must reach the server first. Deploy the updated attendance view and complete public/build directory together.
+
 Student identity: the existing computed STD code appears beside names on student lists, admission selection, batch rosters, attendance, exam grading, fee ledgers and reports, with Student ID columns in the corresponding CSV exports. Profile and receipt identifiers remain unchanged.
 
 Students / Create supports an optional one-time admission fee on the first batch admission. A profile without a batch remains eligible. Zero waives the fee and existing admissions default to zero. Discounts and custom amounts apply to the level only. The admission fee is a separate charge (enrollment_charges), outside the level fee, discount, installments and refunds. It is collected under Separate charges on the admission page with its own receipt (payments.enrollment_charge_id, no installment allocation) and reversed like any payment. Transfer batch takes an optional transfer charge (0 = none), added as a separate charge on the destination admission and recorded in the transfer audit. Batch corrections, withdrawn-student transfers and package admissions cannot carry a transfer charge. Transfers keep the same agreement and its charges. The ledger, payment history, collection report and CSV label each payment as Level fee, Admission fee or Transfer charge; the report shows separate Admission fees and Transfer charges totals. Package pricing and teacher payroll are unchanged.
@@ -96,7 +100,7 @@ New staff Joining date and Teacher Hire date default to today in the application
 
 Student My Result includes exam-name search, batch/status filters and personal Upcoming, Today, Result Pending, Results available, Passed and Failed counts. Filters show only the student's own records, with a clear reset when nothing matches.
 
-Teacher and Student password fields are optional on create/edit. Leave them blank on creation to set a password later through Admin edit before the person's first sign-in; leave them blank on edit to retain the existing password. Supplied passwords require at least 8 characters and matching confirmation.
+Teacher and Student password fields are optional on create/edit. Leave them blank on creation to set a password later through Admin edit before the person's first sign-in; leave them blank on edit to retain the existing password. Supplied passwords require at least 8 characters and matching confirmation. A password supplied through Students, Teachers, Lead conversion or Users > Add user is temporary for Teachers/Students; Admin resets also require replacement. After login a mandatory password prompt blocks every portal page/action until the user verifies the temporary password and sets a different confirmed password (8–72 characters). Sign out remains available. Existing accounts are not bulk flagged, and blank edits preserve their current requirement. Apply migration 2026_12_20_000001 before using this feature; deploy the new controller/middleware/views, routes/model/provisioning changes and complete public/build together.
 
 - [Project requirements, architecture and operations](docs/PROJECT.md)
 - [Task status, verification and recovery evidence](docs/TASKS.md)

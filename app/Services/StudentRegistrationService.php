@@ -93,6 +93,7 @@ class StudentRegistrationService
                     'emergency_contact' => $data['emergency_contact'] ?? null,
                     'is_active' => $data['is_active'] ?? true,
                     'password' => Hash::make(filled($data['password'] ?? null) ? $data['password'] : Str::random(64)),
+                    'must_change_password' => filled($data['password'] ?? null),
                 ]);
             if (! empty($data['student_id'])) {
                 foreach (self::BASIC_FIELDS as $field) {

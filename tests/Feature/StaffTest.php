@@ -138,9 +138,11 @@ class StaffTest extends TestCase
         $this->addStaff();
         $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'Tab Teacher', 'is_active' => true]);
         $this->get('/attendance?tab=teachers')->assertOk()->assertSee('Tab Teacher')->assertDontSee('Guard Gul')
+            ->assertSee('data-page-module="team-attendance"', false)->assertSee('data-attendance-kpis', false)
             ->assertSee('Not checked in')->assertViewHas('kpis', fn ($items) => $items[2]['value'] === 1)
             ->assertViewHas('from', today()->toDateString())->assertViewHas('to', today()->toDateString());
-        $this->get('/attendance?tab=staff')->assertOk()->assertSee('Guard Gul')->assertDontSee('Tab Teacher');
+        $this->get('/attendance?tab=staff')->assertOk()->assertSee('Guard Gul')->assertDontSee('Tab Teacher')
+            ->assertSee('data-attendance-table', false)->assertSee('Updates automatically every 10 seconds.');
         foreach (['2026-11-02 09:00:00', '2026-11-02 17:00:00', '2026-11-03 10:00:00'] as $time) {
             BiometricPunch::create(['biometric_device_id' => $device->id, 'employee_no' => $teacher->device_employee_no,
                 'user_id' => $teacher->id, 'punched_at' => $time, 'result' => 'teacher']);

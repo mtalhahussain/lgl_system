@@ -277,4 +277,26 @@ class BiometricSyncTest extends TestCase
         $this->post('/people/'.$student->id.'/resync-machine')->assertUnprocessable();
         $this->post('/people/'.$this->admin->id.'/resync-machine')->assertUnprocessable();
     }
+
+    public function test_unqueued_active_profile_can_sync_and_inactive_profile_explains_why_it_cannot(): void
+    {
+        $device = $this->device();
+        $student = User::factory()->create(['role' => 'student', 'is_active' => true]);
+        BiometricDeviceUser::where('user_id', $student->id)->delete();
+        $this->get('/students/'.$student->id)->assertOk()->assertSee('Not queued')
+            ->assertSee(route('biometric.resync-user', $student), false)->assertSee('Sync now');
+        $this->post('/people/'.$student->id.'/resync-machine')->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('biometric_device_users', ['user_id' => $student->id,
+            'biometric_device_id' => $device->id, 'action' => 'upsert', 'status' => 'pending']);
+
+        $inactive = User::factory()->create(['role' => 'student', 'is_active' => false]);
+        $this->get('/students/'.$inactive->id)->assertOk()->assertSee('Not queued')
+            ->assertSee('This account is inactive')->assertSee('Enable Active account in Edit')
+            ->assertDontSee(route('biometric.resync-user', $inactive), false);
+        $inactive->update(['is_active' => true]);
+        $this->assertDatabaseHas('biometric_device_users', ['user_id' => $inactive->id,
+            'biometric_device_id' => $device->id, 'action' => 'upsert', 'status' => 'pending']);
+        $this->get('/students/'.$inactive->id)->assertOk()
+            ->assertSee(route('biometric.resync-user', $inactive), false)->assertDontSee('This account is inactive');
+    }
 }

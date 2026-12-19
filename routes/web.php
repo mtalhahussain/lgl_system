@@ -21,6 +21,7 @@ use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportsController;
+use App\Http\Controllers\RequiredPasswordController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\StudentController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\WhatsAppReminderController;
 use App\Http\Controllers\WhatsAppWebhookController;
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureModuleAccess;
+use App\Http\Middleware\EnsurePasswordChanged;
 use Illuminate\Support\Facades\Route;
 
 // Meta callback verification must be accessible without a signed-in account.
@@ -59,9 +61,12 @@ Route::middleware('throttle:30,1')->group(function () {
 });
 
 // Authenticated Routes
-Route::middleware(['auth', EnsureActiveAccount::class, EnsureModuleAccess::class])->group(function () {
+Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::class, EnsureModuleAccess::class])->group(function () {
 
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::get('/change-temporary-password', [RequiredPasswordController::class, 'edit'])->name('password.required');
+    Route::put('/change-temporary-password', [RequiredPasswordController::class, 'update'])
+        ->name('password.required.update')->middleware('throttle:6,1');
 
     // Notifications (all authenticated roles)
     Route::get('/notifications/feed', [NotificationController::class, 'feed'])->name('notifications.feed');

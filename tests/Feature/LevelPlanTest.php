@@ -153,7 +153,7 @@ class LevelPlanTest extends TestCase
     {
         Notification::fake();
         $this->get('/students/create')->assertOk()->assertSee('Admission type')->assertSee('id="admission_type_plan"', false)
-            ->assertSee('name="plan_price"', false)->assertSee('Full Now');
+            ->assertSee('name="plan_price"', false)->assertSee('Multi-level fee summary')->assertSee('data-plan-catalogue=', false)->assertSee('Full Now');
         $this->register(['admission_fee' => '20', 'payment_choice_required' => '1', 'discount_amount' => '5',
             'schedule' => [['amount' => '37.50', 'due_date' => today()->toDateString()],
                 ['amount' => '37.50', 'due_date' => today()->addDays(11)->toDateString()]]])->assertSessionHasNoErrors();

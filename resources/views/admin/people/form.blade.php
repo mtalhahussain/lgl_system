@@ -124,6 +124,7 @@
             $planOpen = (bool) old('multi_level') || $errors->hasAny(['multi_level', 'plan_target_level', 'plan_price', 'plan_payment_mode']);
             $upfront = old('plan_payment_mode') === 'upfront';
             $currency = setting('currency_code', 'PKR');
+            $admissionCourses = \App\Models\Course::where('is_active', true)->orderBy('id')->get(['id', 'name', 'level', 'total_fee']);
         @endphp
         <div class="form-section" id="fee-plan">
             <h2 class="form-section-title">Batch & fee plan</h2>
@@ -150,7 +151,7 @@
                     <select class="form-select" id="batch_id" name="batch_id" data-required-existing="{{ isset($selectedStudent) ? '1' : '0' }}" @required(isset($selectedStudent) && !$planOpen)>
                         <option value="">Assign batch later</option>
                         @foreach($batches as $batch)
-                            <option data-level-fee="{{ \App\Support\Money::minor($batch->course->total_fee) }}" value="{{ $batch->id }}" @selected(old('batch_id', request('batch_id')) == $batch->id)>{{ $batch->name }} — {{ $batch->course->name }} ({{ $batch->course->level }}) · {{ currency_format($batch->course->total_fee) }} · {{ ucfirst($batch->status) }}</option>
+                            <option data-level="{{ $batch->course->level }}" data-level-fee="{{ \App\Support\Money::minor($batch->course->total_fee) }}" value="{{ $batch->id }}" @selected(old('batch_id', request('batch_id')) == $batch->id)>{{ $batch->name }} — {{ $batch->course->name }} ({{ $batch->course->level }}) · {{ currency_format($batch->course->total_fee) }} · {{ ucfirst($batch->status) }}</option>
                         @endforeach
                     </select>
                     <div class="form-text plan-only">Batch is optional. Without a batch, choose the starting level below; fees and payments are recorded now and the first batch can be assigned later.</div>
@@ -169,7 +170,7 @@
                     <label class="form-label" for="course_id">Level (when assigning batch later)</label>
                     <select class="form-select" id="course_id" name="course_id">
                         <option value="">Register profile only — no fee agreement yet</option>
-                        @foreach(\App\Models\Course::where('is_active', true)->orderBy('level')->orderBy('id')->get() as $course)
+                        @foreach($admissionCourses->sortBy('level') as $course)
                             <option value="{{ $course->id }}" data-level-fee="{{ \App\Support\Money::minor($course->total_fee) }}" @selected(old('course_id') == $course->id)>{{ $course->name }} ({{ $course->level }}) · {{ currency_format($course->total_fee) }}</option>
                         @endforeach
                     </select>
@@ -196,6 +197,11 @@
                     <div class="form-text">Total for all levels. It is split across levels by their normal fees.</div>
                     @error('plan_price')<div class="invalid-feedback">{{ $message }}</div>@enderror
                 </div>
+                <section class="col-12 plan-only" aria-labelledby="plan-fee-summary-heading">
+                    <h3 class="h5" id="plan-fee-summary-heading">Multi-level fee summary</h3>
+                    <div data-plan-fee-preview data-currency="{{ $currency }}" data-level-order="{{ json_encode(\App\Services\EnrollmentService::LEVELS) }}" data-plan-catalogue="{{ $admissionCourses->map(fn ($course) => ['level' => $course->level, 'fee' => \App\Support\Money::minor($course->total_fee)])->values()->toJson() }}" role="status" aria-live="polite"></div>
+                    <noscript><p class="form-text">Enable JavaScript to preview normal fees and discount before saving.</p></noscript>
+                </section>
                 <fieldset class="col-12 plan-only">
                     <legend class="form-label mb-2">How will the package be paid?</legend>
                     <div class="row g-2">

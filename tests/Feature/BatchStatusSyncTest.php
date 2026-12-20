@@ -159,6 +159,47 @@ class BatchStatusSyncTest extends TestCase
             ->assertDontSee('EndsInThree')->assertDontSee('CancelledSoon');
     }
 
+    public function test_admin_can_configure_free_slot_window_and_dashboard_uses_inclusive_boundary(): void
+    {
+        $this->actingAs($this->admin)->get('/settings')->assertOk()
+            ->assertSee('name="teacher_free_slot_days"', false);
+        $this->batch('WindowToday', 'ongoing', today()->subMonth(), today());
+        $this->batch('WindowTomorrow', 'ongoing', today()->subMonth(), today()->addDay());
+        $this->batch('WindowTwenty', 'ongoing', today()->subMonth(), today()->addDays(20));
+        $this->batch('OutsideWindow', 'ongoing', today()->subMonth(), today()->addDays(21));
+
+        foreach ([1, 20] as $days) {
+            $this->put('/settings', ['teacher_free_slot_days' => $days])->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertSame($days, \App\Models\Setting::teacherFreeSlotDays());
+            $page = $this->get('/admin/dashboard')->assertOk()
+                ->assertSee('WindowToday')->assertSee('WindowTomorrow')->assertDontSee('OutsideWindow')
+                ->assertSee('next '.$days.' '.($days === 1 ? 'day' : 'days'));
+            if ($days === 20) {
+                $page->assertSee('WindowTwenty');
+            } else {
+                $page->assertDontSee('WindowTwenty');
+            }
+        }
+        foreach ([0, 21, '1.5', '', 'abc'] as $invalid) {
+            $this->put('/settings', ['teacher_free_slot_days' => $invalid])
+                ->assertSessionHasErrors('teacher_free_slot_days');
+            $this->assertSame(20, \App\Models\Setting::teacherFreeSlotDays());
+        }
+        $this->put('/settings', ['currency_symbol' => 'Rs'])->assertSessionHasNoErrors();
+        $this->assertSame(20, \App\Models\Setting::teacherFreeSlotDays());
+        $this->actingAs($this->admin)->get('/admin/dashboard')->assertOk()->assertSee('WindowTwenty');
+    }
+
+    public function test_non_admins_cannot_read_or_change_free_slot_setting(): void
+    {
+        foreach (['teacher', 'student', 'staff'] as $role) {
+            $user = User::factory()->create(['role' => $role, 'is_active' => true]);
+            $this->actingAs($user)->get('/settings')->assertForbidden();
+            $this->put('/settings', ['teacher_free_slot_days' => 20])->assertForbidden();
+        }
+        $this->assertSame(7, \App\Models\Setting::teacherFreeSlotDays());
+    }
+
     public function test_reminder_panel_hidden_when_empty_and_never_shown_to_teacher_or_student(): void
     {
         $this->actingAs($this->admin)->get('/admin/dashboard')->assertOk()->assertDontSee('Batch reminders');

@@ -23,9 +23,10 @@ class AdminController extends Controller
             'Teachers' => User::teachers()->where('is_active', true)->count(), 'Ongoing batches' => Batch::where('status', 'ongoing')->count()];
         $finance = \Illuminate\Support\Facades\Schema::hasTable('payments') ? app(\App\Services\OverviewService::class)->financialTotals() : null;
         $recent = Enrollment::with(['student:id,name,role', 'batch:id,name'])->orderByDesc('id')->limit(10)->get();
-        $endingSoon = app(\App\Services\TeacherScheduleService::class)->batchesEndingSoon();
+        $teacherFreeSlotDays = \App\Models\Setting::teacherFreeSlotDays();
+        $endingSoon = app(\App\Services\TeacherScheduleService::class)->batchesEndingSoon($teacherFreeSlotDays);
 
-        return view('dashboards.admin', compact('stats', 'finance', 'recent', 'endingSoon'));
+        return view('dashboards.admin', compact('stats', 'finance', 'recent', 'endingSoon', 'teacherFreeSlotDays'));
     }
 
     /** Staff home: shortcuts to the modules Admin granted to Staff (no finance totals). */

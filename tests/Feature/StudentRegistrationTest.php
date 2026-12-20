@@ -34,6 +34,42 @@ class StudentRegistrationTest extends TestCase
             'batch_id' => $this->batch->id, 'discount_amount' => '10.00', 'installments' => 3];
     }
 
+    public function test_admission_offers_full_pay_or_manual_installments_only(): void
+    {
+        $this->get('/students/create')->assertOk()->assertSee('Full Pay')->assertSee('>Installments</option>', false)
+            ->assertDontSee('monthly installments')->assertDontSee('id="custom_schedule"', false);
+        $dates = [today()->addDays(3)->toDateString(), today()->addDays(17)->toDateString()];
+        $this->post('/students', array_merge($this->data(), ['fee_payment_mode' => 'installments', 'schedule' => [
+            ['amount' => '40.00', 'due_date' => $dates[0]], ['amount' => '50.01', 'due_date' => $dates[1]],
+        ]]))->assertSessionHasNoErrors()->assertRedirect('/students');
+        $rows = Enrollment::sole()->feeInstallments()->orderBy('due_date')->get();
+        $this->assertSame($dates, $rows->map(fn ($row) => $row->due_date->toDateString())->all());
+        $this->assertSame(['40.00', '50.01'], $rows->pluck('amount')->all());
+    }
+
+    public function test_full_pay_creates_one_due_without_marking_it_paid(): void
+    {
+        $this->post('/students', array_merge($this->data(), ['fee_payment_mode' => 'full']))
+            ->assertSessionHasNoErrors()->assertRedirect('/students');
+        $row = Enrollment::sole()->feeInstallments()->sole();
+        $this->assertSame('90.01', $row->amount);
+        $this->assertSame('pending', $row->status);
+        $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_manual_installments_require_two_complete_rows_and_exact_total(): void
+    {
+        foreach ([null, [['amount' => '90.01', 'due_date' => today()->toDateString()]],
+            [['amount' => '40', 'due_date' => today()->toDateString()], ['amount' => '50.01']],
+            [['amount' => '40', 'due_date' => today()->toDateString()], ['amount' => '40', 'due_date' => today()->addDay()->toDateString()]],
+        ] as $schedule) {
+            $this->post('/students', array_merge($this->data(), ['fee_payment_mode' => 'installments', 'schedule' => $schedule]))
+                ->assertSessionHasErrors();
+            $this->assertDatabaseCount('enrollments', 0);
+            $this->assertDatabaseMissing('users', ['email' => 'admission@example.com']);
+        }
+    }
+
     public function test_registration_and_admission_are_one_transaction_with_exact_fee_plan(): void
     {
         $this->get('/students/create')->assertOk()->assertSee('Upcoming A1')->assertSee('Fee installments');

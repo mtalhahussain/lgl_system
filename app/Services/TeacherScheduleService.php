@@ -26,7 +26,8 @@ class TeacherScheduleService
     {
         $today = Carbon::today();
         $batches = Batch::whereIn('status', ['upcoming', 'ongoing'])
-            ->whereBetween('end_date', [$today->toDateString(), $today->copy()->addDays($days)->toDateString()])
+            ->whereDate('end_date', '>=', $today->toDateString())
+            ->whereDate('end_date', '<=', $today->copy()->addDays($days)->toDateString())
             ->with(['teacher:id,name', 'course:id,name,level', 'schedules'])
             ->orderBy('end_date')->orderBy('name')->get();
         $later = Batch::whereIn('teacher_id', $batches->pluck('teacher_id')->filter()->unique())

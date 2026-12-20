@@ -194,9 +194,12 @@
 
                 <div class="col-md-6 levelwise-only">
                     <label class="form-label" for="installments"><span class="single-only">Fee installments</span><span class="plan-only">Installments for each level's share</span></label>
-                    <select class="form-select" id="installments" name="installments">
-                        @for($number = 1; $number <= 12; $number++)<option value="{{ $number }}" @selected(old('installments', 1) == $number)>{{ $number === 1 ? '1 — full fee due' : $number.' monthly installments' }}</option>@endfor
+                    <select class="form-select" id="installments" name="fee_payment_mode" aria-controls="schedule_rows">
+                        <option value="full" @selected(old('fee_payment_mode', old('schedule') ? 'installments' : 'full') === 'full')>Full Pay</option>
+                        <option value="installments" @selected(old('fee_payment_mode', old('schedule') ? 'installments' : 'full') === 'installments')>Installments</option>
                     </select>
+                    @error('fee_payment_mode')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                    <div class="form-text">Full Pay creates one amount due. Installments uses the amounts and dates you enter below.</div>
                 </div>
                 <div class="col-md-6 single-only">
                     <label class="form-label" for="discount_amount">Discount amount ({{ $currency }})</label>

@@ -25,6 +25,17 @@
 @endif
 <form method="post" enctype="multipart/form-data" action="{{ route('settings.update', request()->query('show') === 'true' ? ['show' => 'true'] : []) }}">
     @csrf @method('PUT')
+    <section class="card card-body mb-3" aria-labelledby="teacher-slots-heading">
+        <h2 class="h4" id="teacher-slots-heading">Teacher free slots</h2>
+        <label class="form-label" for="teacher_free_slot_days">Days ahead</label>
+        <select class="form-select" id="teacher_free_slot_days" name="teacher_free_slot_days" required aria-describedby="teacher-slots-help">
+            @foreach(range(1, 20) as $days)
+                <option value="{{ $days }}" @selected(old('teacher_free_slot_days', \App\Models\Setting::teacherFreeSlotDays()) == $days)>{{ $days }} {{ \Illuminate\Support\Str::plural('day', $days) }}</option>
+            @endforeach
+        </select>
+        @error('teacher_free_slot_days')<p class="text-danger mb-0">{{ $message }}</p>@enderror
+        <p class="form-text mb-0" id="teacher-slots-help">Show batches ending within the selected number of days in the dashboard's Teacher slots freeing up panel. Choose 1–20 days; default is 7.</p>
+    </section>
     @foreach($settingGroups as $group => $settings)
         <section class="card card-body mb-3">
             <h2 class="h4">{{ ucfirst($group) }}</h2>

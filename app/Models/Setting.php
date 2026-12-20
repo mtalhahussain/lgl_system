@@ -28,6 +28,11 @@ class Setting extends Model
         ];
     }
 
+    public static function teacherFreeSlotDays(): int
+    {
+        return max(1, min(20, (int) static::get('teacher_free_slot_days', 7)));
+    }
+
     // Helper method to get setting value
     public static function get($key, $default = null)
     {

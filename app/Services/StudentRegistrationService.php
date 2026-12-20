@@ -34,6 +34,7 @@ class StudentRegistrationService
             'admission_fee' => 'nullable|decimal:0,2|min:0|max:99999999.99',
             'discount_amount' => 'nullable|decimal:0,2|min:0|max:99999999.99',
             'discount_percentage' => 'prohibited',
+            'fee_payment_mode' => 'sometimes|required|in:full,installments',
             'installments' => 'nullable|integer|min:1|max:12',
             'schedule' => 'nullable|array|min:1|max:12',
             'schedule.*.amount' => 'required|decimal:0,2|min:0|max:99999999.99',
@@ -69,6 +70,20 @@ class StudentRegistrationService
 
     public function register(array $data, ?Lead $lead = null): User
     {
+        // The shared admission form uses explicit dates; older callers retain their existing contract.
+        if (isset($data['fee_payment_mode'])) {
+            $upfront = ! empty($data['multi_level']) && ($data['plan_payment_mode'] ?? null) === 'upfront';
+            if ($data['fee_payment_mode'] === 'full' || $upfront) {
+                $data['installments'] = 1;
+                $data['schedule'] = null;
+            } elseif (! empty($data['batch_id'])) {
+                if (count($data['schedule'] ?? []) < 2) {
+                    throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates.']);
+                }
+                $data['installments'] = count($data['schedule']);
+            }
+        }
+
         return DB::transaction(function () use ($data, $lead) {
             $admission = Money::minor((string) ($data['admission_fee'] ?? '0'));
             if ($admission && empty($data['batch_id'])) {

@@ -41,6 +41,7 @@ class SettingController extends Controller
             'document_logo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
             'currency_code' => 'sometimes|in:PKR,USD,EUR,GBP', 'currency_symbol' => 'sometimes|string|max:10',
             'currency_position' => 'sometimes|in:before,after', 'currency_decimals' => 'sometimes|integer|min:0|max:2',
+            'teacher_free_slot_days' => 'sometimes|required|integer|min:1|max:20',
             'whatsapp_section' => 'sometimes|accepted', 'whatsapp_enabled' => 'sometimes|boolean',
             'whatsapp_days_before' => 'required_with:whatsapp_section|integer|min:0|max:30',
         ], ['whatsapp_days_before.required_with' => 'Enter how many days before the due date to remind (0 for none).']);
@@ -61,7 +62,14 @@ class SettingController extends Controller
         }
         \Illuminate\Support\Facades\DB::transaction(function () use ($data, $request, $whatsapp) {
             foreach ($data as $key => $value) {
-                Setting::where('key', $key)->update(['value' => $value]);
+                if ($key === 'teacher_free_slot_days') {
+                    Setting::updateOrCreate(['key' => $key], [
+                        'value' => (string) $value, 'type' => 'number', 'group' => 'scheduling',
+                        'label' => 'Teacher free slots: days ahead', 'is_public' => false,
+                    ]);
+                } else {
+                    Setting::where('key', $key)->update(['value' => $value]);
+                }
             }
             if ($whatsapp !== null) {
                 $reminders = app(\App\Services\FeeReminderService::class);

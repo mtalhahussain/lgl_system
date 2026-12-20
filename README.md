@@ -1,5 +1,9 @@
 # LGL institute management
 
+Student admission Fee installments offers Full Pay or Installments. Full Pay creates one unpaid level-fee due; selecting Installments opens custom amounts and due dates (2–12 rows, exact discounted level-fee total). No monthly/weekly frequency choice is used. Admission charges remain separate; the same form serves existing-student admission and lead conversion. Upload updated views with the complete rebuilt public/build directory.
+
+Admin Settings > Teacher free slots > Days ahead controls the dashboard Teacher slots freeing up window (1–20 days, default 7). Batches ending today through the selected future day are included. Saved on first update; no migration or seeding required. Scheduled batch-ending alerts retain their existing window.
+
 Machine sync requires an active account. Inactive profiles show a disabled Sync now button with guidance to enable Active account in Edit; saving activation automatically queues the person when a machine is active. Active profiles can sync even before their first queue entry or confirmed machine number.
 
 Teacher/Staff attendance tabs update punches, check-in/check-out and totals automatically every 10 seconds while visible. Filters and expanded punch details are preserved. Device punches must reach the server first. Deploy the updated attendance view and complete public/build directory together.

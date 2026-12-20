@@ -1,16 +1,25 @@
 export function init(config) {
-    const customSchedule = document.getElementById('custom_schedule');
+    const paymentMode = document.getElementById('installments');
     const scheduleRows = document.getElementById('schedule_rows');
+    if (!paymentMode || !scheduleRows) return;
+    const form = paymentMode.form;
+    const usesSchedule = () => paymentMode.value === 'installments'
+        && !(form.elements.multi_level?.value === '1' && form.elements.plan_payment_mode?.value === 'upfront');
+    // RadioNodeList.value is used for the admission type and package payment choices.
     function showSchedule() {
-        scheduleRows.hidden = !customSchedule.checked;
-        scheduleRows.querySelectorAll('input').forEach(input => input.disabled = !customSchedule.checked);
+        const enabled = usesSchedule();
+        scheduleRows.hidden = !enabled;
+        scheduleRows.querySelectorAll('input').forEach((input, index) => {
+            input.disabled = !enabled;
+            input.required = enabled && Boolean(form.elements.batch_id?.value) && index < 4;
+        });
+        paymentMode.setAttribute('aria-expanded', String(enabled));
     }
-    customSchedule.addEventListener('change', showSchedule);
+    form.addEventListener('change', showSchedule);
     showSchedule();
 
     const preview = document.querySelector('[data-fee-preview]');
     if (!preview) return;
-    const form = customSchedule.form;
     const minor = value => {
         const [whole, fraction = ''] = (value || '0').split('.');
         return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
@@ -22,9 +31,8 @@ export function init(config) {
         const level = gross - minor(fields.discount_amount.value);
         const admission = minor(fields.admission_fee?.value);
         preview.hidden = !Number.isFinite(level + admission);
-        const first = Math.ceil(level / Number(fields.installments.value));
         preview.textContent = level < 0 ? 'Discount cannot exceed the level fee.'
-            : 'Level payable ' + money(level) + (customSchedule.checked ? '' : ' / First installment ' + money(first))
+            : 'Level payable ' + money(level) + (usesSchedule() ? ' / Custom installment dates' : ' / Full Pay')
                 + (admission > 0 ? ' / Admission fee ' + money(admission) + ' (separate receipt)' : '');
     }
     form.addEventListener('input', updatePreview);

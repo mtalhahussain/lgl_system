@@ -1,3 +1,4 @@
+import { init as initOnlineClassStatus } from './pages/online-class-status';
 import { init as initExamForm } from './pages/exam-form';
 import { init as initTeamAttendance } from './pages/team-attendance';
 import { init as initAccountantDashboard } from './pages/accountant-dashboard';
@@ -22,6 +23,7 @@ import { init as initAdminStudentsIndex } from './pages/admin-students-index';
 import { init as initAdminTeachersCreate } from './pages/admin-teachers-create';
 
 const modules = {
+    'online-class-status': initOnlineClassStatus,
     'team-attendance': initTeamAttendance,
     'exam-form': initExamForm,
     'accountant-dashboard': initAccountantDashboard,

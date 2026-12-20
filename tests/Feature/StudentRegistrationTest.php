@@ -36,7 +36,8 @@ class StudentRegistrationTest extends TestCase
 
     public function test_admission_offers_full_pay_or_manual_installments_only(): void
     {
-        $this->get('/students/create')->assertOk()->assertSee('Full Pay')->assertSee('>Installments</option>', false)
+        $this->get('/students/create')->assertOk()->assertSee('Full Now')->assertSee('for="fee_mode_installments"', false)
+            ->assertSee('type="radio" name="fee_payment_mode"', false)->assertDontSee('<select class="form-select" id="installments"', false)
             ->assertDontSee('monthly installments')->assertDontSee('id="custom_schedule"', false);
         $dates = [today()->addDays(3)->toDateString(), today()->addDays(17)->toDateString()];
         $this->post('/students', array_merge($this->data(), ['fee_payment_mode' => 'installments', 'schedule' => [
@@ -45,6 +46,13 @@ class StudentRegistrationTest extends TestCase
         $rows = Enrollment::sole()->feeInstallments()->orderBy('due_date')->get();
         $this->assertSame($dates, $rows->map(fn ($row) => $row->due_date->toDateString())->all());
         $this->assertSame(['40.00', '50.01'], $rows->pluck('amount')->all());
+    }
+
+    public function test_current_admission_form_requires_payment_selection_after_reset(): void
+    {
+        $this->post('/students', $this->data() + ['payment_choice_required' => '1'])
+            ->assertSessionHasErrors('fee_payment_mode');
+        $this->assertDatabaseCount('enrollments', 0);
     }
 
     public function test_full_pay_creates_one_due_without_marking_it_paid(): void
@@ -72,7 +80,7 @@ class StudentRegistrationTest extends TestCase
 
     public function test_registration_and_admission_are_one_transaction_with_exact_fee_plan(): void
     {
-        $this->get('/students/create')->assertOk()->assertSee('Upcoming A1')->assertSee('Fee installments');
+        $this->get('/students/create')->assertOk()->assertSee('Upcoming A1')->assertSee('How will the fee be paid?');
         $this->post('/students', $this->data())->assertRedirect('/students')->assertSessionHasNoErrors();
         $student = User::where('email', 'admission@example.com')->sole();
         $enrollment = Enrollment::sole();
@@ -228,7 +236,7 @@ class StudentRegistrationTest extends TestCase
             $lead = Lead::create(['name' => 'Latest '.$status, 'phone' => '03001234567', 'email' => $status.'@example.com',
                 'status' => $status, 'raw_payload' => ['name' => 'Old name']]);
             $this->get(route('leads.convert', $lead))->assertOk()->assertSee('Latest '.$status)
-                ->assertSee('Fee installments')->assertSee('Upcoming A1');
+                ->assertSee('How will the fee be paid?')->assertSee('Upcoming A1');
             $this->post(route('leads.convert.store', $lead), array_replace($this->data(), ['email' => $status.'@example.com']))
                 ->assertRedirect()->assertSessionHasNoErrors();
             $this->assertSame('converted', $lead->fresh()->status);

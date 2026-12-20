@@ -16,7 +16,9 @@ class EnrollmentService
         $transferBatches = collect();
         if (in_array($enrollment->status, ['active', 'dropped'], true) && (can_route('enrollments.transfer') || can_route('enrollments.correct-batch'))) {
             $transferBatches = Batch::with(['teacher:id,name', 'schedules'])->withCount('activeEnrollments')
-                ->where('course_id', $enrollment->batch->course_id)
+                ->when(! $enrollment->batch_id && $enrollment->level_plan_id,
+                    fn ($query) => $query->whereHas('course', fn ($course) => $course->where('level', $enrollment->batch->course->level)),
+                    fn ($query) => $query->where('course_id', $enrollment->batch->course_id))
                 ->whereIn('status', ['upcoming', 'ongoing'])
                 ->whereDoesntHave('enrollments', fn ($query) => $query->where('student_id', $enrollment->student_id))
                 ->orderBy('name')->get()
@@ -24,6 +26,63 @@ class EnrollmentService
         }
 
         return compact('enrollment', 'transferBatches');
+    }
+
+    public function createUnassigned(int $studentId, int $courseId, int $discountMinor, ?array $schedule, int $admissionMinor = 0): Enrollment
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($studentId, $courseId, $discountMinor, $schedule, $admissionMinor) {
+            $student = User::students()->where('is_active', true)->lockForUpdate()->findOrFail($studentId);
+            $course = Course::where('is_active', true)->lockForUpdate()->findOrFail($courseId);
+            $gross = \App\Support\Money::minor($course->total_fee);
+            if ($discountMinor < 0 || $discountMinor > $gross) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['discount_amount' => 'Discount cannot exceed the level fee.']);
+            }
+            if ($admissionMinor < 0 || $admissionMinor > 9999999999 || ($admissionMinor && $student->enrollments()->exists())) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['admission_fee' => 'Admission fee is only available on the first admission.']);
+            }
+            if ($student->enrollments()->whereNull('batch_id')->where('course_id', $courseId)->where('status', 'active')->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['course_id' => 'An admission is already awaiting a batch for this level.']);
+            }
+            $enrollment = Enrollment::create(['student_id' => $studentId, 'course_id' => $courseId, 'batch_id' => null,
+                'enrollment_date' => today(), 'status' => 'active', 'total_fee' => $course->total_fee,
+                'discount_amount' => \App\Support\Money::decimal($discountMinor), 'paid_amount' => 0]);
+            if ($schedule !== null) {
+                $this->feeCalculator->createCustomInstallments($enrollment->id, $schedule);
+            } else {
+                $this->feeCalculator->createInstallments($enrollment->id, 1);
+            }
+            if ($admissionMinor > 0) {
+                \App\Models\EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'admission',
+                    'amount' => \App\Support\Money::decimal($admissionMinor), 'created_by' => auth()->id(), 'created_at' => now()]);
+            }
+            \App\Models\AuditLog::create(['actor_id' => auth()->id(), 'action' => 'enrollment.awaiting_batch',
+                'subject_type' => 'enrollment', 'subject_id' => $enrollment->id,
+                'changes' => ['course_id' => $courseId, 'admission_fee' => \App\Support\Money::decimal($admissionMinor)]]);
+            return $enrollment;
+        });
+    }
+
+    public function assignBatch(Enrollment $enrollment, int $batchId): Enrollment
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($enrollment, $batchId) {
+            if ($enrollment->level_plan_id) {
+                \App\Models\LevelPlan::whereKey($enrollment->level_plan_id)->lockForUpdate()->firstOrFail();
+            }
+            $batch = Batch::with('course')->lockForUpdate()->findOrFail($batchId);
+            $row = Enrollment::lockForUpdate()->findOrFail($enrollment->id);
+            $student = User::lockForUpdate()->findOrFail($row->student_id);
+            if ($row->batch_id !== null || $row->status !== 'active' || ! $student->is_active
+                || ! in_array($batch->status, ['upcoming', 'ongoing'], true) || ! $batch->course->is_active
+                || ($row->level_plan_id ? $batch->course->level !== Course::findOrFail($row->course_id)->level : (int) $batch->course_id !== (int) $row->course_id) || ! $batch->hasCapacity()
+                || Enrollment::where('student_id', $row->student_id)->where('batch_id', $batchId)->exists()
+                || ($row->level_plan_id && $row->levelPlan->status !== 'active')) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['batch_id' => 'Choose an available batch of the saved level for this unassigned active admission.']);
+            }
+            $row->update(['batch_id' => $batchId]);
+            \App\Models\AuditLog::create(['actor_id' => auth()->id(), 'action' => 'enrollment.batch_assigned',
+                'subject_type' => 'enrollment', 'subject_id' => $row->id, 'changes' => ['before' => null, 'batch_id' => $batchId]]);
+            return $row->load('batch.course');
+        });
     }
 
     /** CEFR order; a package covers 2-4 consecutive levels. */
@@ -209,6 +268,9 @@ class EnrollmentService
      */
     public function transferStudent($enrollmentId, $newBatchId, $transferDate = null, ?string $correctionReason = null, ?string $transferReason = null, ?int $expectedBatch = null, string $expectedStatus = 'active', int $chargeMinor = 0)
     {
+        if (Enrollment::findOrFail($enrollmentId)->batch_id === null) {
+            throw new \InvalidArgumentException('Assign the first batch using Assign batch.');
+        }
         $sourceBatch = $expectedBatch ?? Enrollment::findOrFail($enrollmentId)->batch_id;
         if ($chargeMinor < 0 || $chargeMinor > 9999999999) {
             throw new \InvalidArgumentException('Transfer charge must be between 0 and 99,999,999.99.');

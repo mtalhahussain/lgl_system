@@ -11,7 +11,7 @@
         <tr>
             <td>{{ $enrollment->batch->course->name }} ({{ $enrollment->batch->course->level }})</td>
             <td>{{ $enrollment->batch->name }}
-                @if($enrollment->status === 'active' && $enrollment->batch->meeting_link)<a href="{{ $enrollment->batch->meeting_link }}" rel="noopener noreferrer">Batch meeting</a>@endif
+                @if($enrollment->status === 'active' && $enrollment->batch->meeting_link)<span class="cell-sub">Join from the class status below.</span>@endif
             </td>
             <td>{{ ucfirst($enrollment->status) }}</td>
             <td>{{ currency_format($enrollment->remaining_fee) }}</td>
@@ -20,21 +20,24 @@
     @empty<tr><td colspan="5">No enrollments.</td></tr>@endforelse
     </tbody>
 </table></div></section>
-<section class="panel tw:mb-6"><div class="panel-heading"><h2>Upcoming Sessions</h2></div><ul class="list-group list-group-flush">
+<section class="panel tw:mb-6" id="student-online-sessions" data-online-refresh><div class="panel-heading"><h2>Class status and upcoming sessions</h2></div><ul class="list-group list-group-flush">
     @forelse($sessions as $session)
         <li class="list-group-item">{{ $session->batch->name }} — {{ $session->topic }}, {{ $session->session_date->format('d M Y') }} {{ $session->start_time->format('h:i A') }}
             @php($state = $session->selfJoinState())
             @if($state['open'])
-                <form method="POST" action="{{ route('student.session.join', $session) }}" class="tw:inline-block tw:ml-2">@csrf
+                <form method="POST" action="{{ route('student.session.join', $session) }}" class="tw:inline-block tw:ml-2" target="_blank" rel="noopener noreferrer">@csrf
                     <button type="submit" class="btn btn-sm btn-primary">Join Class</button>
                 </form>
-            @elseif($session->meeting_link ?: $session->batch->meeting_link)
-                <a href="{{ $session->meeting_link ?: $session->batch->meeting_link }}" rel="noopener noreferrer">Join meeting</a>
-                @if($session->isOnline() && $state['message'])<small class="text-muted tw:ml-2">{{ $state['message'] }}</small>@endif
+                <span class="badge bg-success">Live — started {{ $session->teaching_started_at?->format('h:i A') }}</span>
+            @elseif($session->isOnline())
+                <span class="cell-sub">{{ $state['message'] }}</span>
+                @if($session->teaching_recorded_at)<span class="cell-sub">Ended {{ $session->teaching_recorded_at->format('d M h:i A') }}</span>@endif
             @endif
         </li>
     @empty<li class="list-group-item">No upcoming sessions.</li>@endforelse
 </ul></section>
 <a class="btn btn-primary" href="{{ route('fees.student', auth()->user()) }}">My fees and receipts</a>
 <a class="btn btn-outline-primary" href="{{ route('student.attendance') }}">My attendance</a>
+<p class="form-text" data-online-refresh-message aria-live="polite">Class status updates every 10 seconds. The teacher ends the class from the portal.</p>
+<template data-page-module="online-class-status"></template>
 @endsection

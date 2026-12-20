@@ -49,7 +49,7 @@ class AttendanceService
                 }
                 $results[] = ['student_id' => $record->student_id, 'status' => $record->status, 'success' => true];
             }
-            if (count($attendanceData) > 0) {
+            if (count($attendanceData) > 0 && ! ($session->isOnline() && $session->teaching_started_at && ! $session->teaching_status)) {
                 $session->update(['status' => 'completed']);
             }
 

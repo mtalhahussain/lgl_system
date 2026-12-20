@@ -1,4 +1,4 @@
-        @php($manualSchedule = old('fee_payment_mode', old('schedule') ? 'installments' : 'full') === 'installments')
+        @php($manualSchedule = old('multi_level') ? old('plan_payment_mode') === 'per_level' : old('fee_payment_mode') === 'installments')
         <div id="schedule_rows" class="mt-3" @if(!$manualSchedule) hidden @endif>
             <h3 class="h5">Custom installment amounts and dates</h3>
             @error('schedule')<p class="text-danger">{{ $message }}</p>@enderror

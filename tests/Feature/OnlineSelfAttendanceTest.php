@@ -3,14 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Attendance;
-use App\Models\AuditLog;
 use App\Models\Batch;
 use App\Models\ClassSession;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\User;
+use App\Services\AttendanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class OnlineSelfAttendanceTest extends TestCase
@@ -33,7 +35,7 @@ class OnlineSelfAttendanceTest extends TestCase
         $this->batch = Batch::create(['name' => 'A1 Online', 'course_id' => $course->id, 'teacher_id' => $teacher->id,
             'start_date' => '2026-10-01', 'end_date' => '2026-12-31', 'status' => 'ongoing', 'max_students' => 20, 'meeting_platform' => 'zoom', 'meeting_link' => 'https://zoom.us/j/123']);
         Enrollment::create(['student_id' => $this->student->id, 'batch_id' => $this->batch->id, 'enrollment_date' => '2026-10-01', 'total_fee' => 30000, 'status' => 'active']);
-        $this->session = ClassSession::create(['batch_id' => $this->batch->id, 'session_date' => '2026-11-10', 'start_time' => '09:00', 'end_time' => '11:00', 'topic' => 'Greetings', 'status' => 'scheduled']);
+        $this->session = ClassSession::create(['batch_id' => $this->batch->id, 'session_date' => '2026-11-10', 'start_time' => '09:00', 'end_time' => '11:00', 'topic' => 'Greetings', 'status' => 'ongoing', 'teaching_started_at' => '2026-11-10 08:45:00']);
     }
 
     protected function tearDown(): void
@@ -54,12 +56,74 @@ class OnlineSelfAttendanceTest extends TestCase
         $this->assertFalse($this->session->selfJoinState()['open']);
 
         Carbon::setTestNow(Carbon::parse('2026-11-10 11:05:00', config('app.timezone')));
-        $this->assertFalse($this->session->selfJoinState()['open']);
+        $this->assertTrue($this->session->selfJoinState()['open']);
+    }
+
+    public function test_join_waits_for_teacher_and_dashboard_has_no_raw_meeting_bypass(): void
+    {
+        $this->session->update(['status' => 'scheduled', 'teaching_started_at' => null]);
+        $this->assertFalse($this->session->fresh()->selfJoinState()['open']);
+        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()
+            ->assertSee('Waiting for the teacher')->assertDontSee('https://zoom.us/j/123', false);
+        $this->post(route('student.session.join', $this->session))->assertRedirect();
+        $this->assertDatabaseCount('attendances', 0);
+    }
+
+    public function test_actual_start_allows_early_join_and_late_finish_and_end_blocks_join(): void
+    {
+        $teacher = User::findOrFail($this->batch->teacher_id);
+        $this->session->update(['status' => 'scheduled', 'teaching_started_at' => null]);
+        Carbon::setTestNow(Carbon::parse('2026-11-10 07:30:00', config('app.timezone')));
+        $this->actingAs($teacher)->get(route('class-sessions.show', $this->session))->assertOk()->assertSee('target="_blank"', false);
+        $this->post(route('class-sessions.start', $this->session))->assertRedirect('https://zoom.us/j/123');
+        $this->assertTrue($this->session->fresh()->selfJoinState()['open']);
+        $this->assertSame('present', $this->session->fresh()->selfJoinState()['status']);
+        Carbon::setTestNow(Carbon::parse('2026-11-10 11:45:00', config('app.timezone')));
+        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()->assertSee('Live')->assertSee('target="_blank"', false);
+        $this->post(route('student.session.join', $this->session))->assertRedirect('https://zoom.us/j/123');
+        $this->actingAs($teacher)->post(route('class-sessions.end', $this->session))->assertRedirect();
+        $this->assertFalse($this->session->fresh()->selfJoinState()['open']);
+        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()->assertSee('Class ended.')->assertDontSee('https://zoom.us/j/123', false);
+        $this->assertSame('09:00', $this->session->fresh()->getRawOriginal('start_time'));
+        $this->assertSame('11:00', $this->session->fresh()->getRawOriginal('end_time'));
+    }
+
+    public function test_online_live_class_survives_attendance_marking_and_midnight(): void
+    {
+        $teacher = User::findOrFail($this->batch->teacher_id);
+        $this->actingAs($teacher);
+        app(AttendanceService::class)->markBulkAttendance($this->session->id,
+            [['student_id' => $this->student->id, 'status' => 'present']]);
+        $this->assertSame('ongoing', $this->session->fresh()->status);
+        Carbon::setTestNow(Carbon::parse('2026-11-11 00:05:00', config('app.timezone')));
+        $this->assertTrue($this->session->fresh()->selfJoinState()['open']);
+        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()->assertSee('Greetings')->assertSee('Live');
+    }
+
+    public function test_late_teacher_start_uses_actual_start_for_student_grace_period(): void
+    {
+        $this->session->update(['teaching_started_at' => '2026-11-10 10:00:00']);
+        Carbon::setTestNow(Carbon::parse('2026-11-10 10:05:00', config('app.timezone')));
+        $this->assertSame('present', $this->session->fresh()->selfJoinState()['status']);
+        Carbon::setTestNow(Carbon::parse('2026-11-10 10:11:00', config('app.timezone')));
+        $this->assertSame('late', $this->session->fresh()->selfJoinState()['status']);
+    }
+
+    public function test_online_start_requires_meeting_and_other_teacher_cannot_control_class(): void
+    {
+        $this->session->update(['status' => 'scheduled', 'teaching_started_at' => null]);
+        $this->batch->update(['meeting_link' => null]);
+        $teacher = User::findOrFail($this->batch->teacher_id);
+        $this->actingAs($teacher)->post(route('class-sessions.start', $this->session))->assertRedirect()->assertSessionHas('error');
+        $this->assertNull($this->session->fresh()->teaching_started_at);
+        $other = User::factory()->create(['role' => 'teacher', 'is_active' => true]);
+        $this->actingAs($other)->post(route('class-sessions.start', $this->session))->assertForbidden();
+        $this->post(route('class-sessions.end', $this->session))->assertForbidden();
     }
 
     public function test_self_mark_present_persists_source_and_audit(): void
     {
-        $result = app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session, $this->student);
+        $result = app(AttendanceService::class)->selfMarkOnline($this->session, $this->student);
 
         $this->assertSame('present', $result['status']);
         $row = Attendance::where('class_session_id', $this->session->id)->where('student_id', $this->student->id)->sole();
@@ -67,43 +131,43 @@ class OnlineSelfAttendanceTest extends TestCase
         $this->assertSame('self_online', $row->source);
         $this->assertNotNull($row->check_in_time);
         // Session is not completed by a self-mark.
-        $this->assertSame('scheduled', $this->session->fresh()->status);
+        $this->assertSame('ongoing', $this->session->fresh()->status);
         $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.self_marked', 'actor_id' => $this->student->id]);
     }
 
     public function test_self_mark_late_after_grace(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-11-10 09:30:00', config('app.timezone')));
-        $result = app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session, $this->student);
+        $result = app(AttendanceService::class)->selfMarkOnline($this->session, $this->student);
         $this->assertSame('late', $result['status']);
     }
 
     public function test_self_mark_blocked_before_window(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-11-10 08:40:00', config('app.timezone')));
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
-        app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session, $this->student);
+        $this->expectException(ValidationException::class);
+        app(AttendanceService::class)->selfMarkOnline($this->session, $this->student);
     }
 
     public function test_self_mark_blocked_for_non_online_batch(): void
     {
         $this->batch->update(['meeting_platform' => 'in_person']);
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
-        app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session->fresh(), $this->student);
+        $this->expectException(ValidationException::class);
+        app(AttendanceService::class)->selfMarkOnline($this->session->fresh(), $this->student);
     }
 
     public function test_self_mark_blocked_for_non_enrolled_student(): void
     {
         $other = User::factory()->create(['role' => 'student', 'is_active' => true]);
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
-        app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session, $other);
+        $this->expectException(ValidationException::class);
+        app(AttendanceService::class)->selfMarkOnline($this->session, $other);
     }
 
     public function test_self_mark_is_idempotent_and_never_overwrites(): void
     {
         // Teacher already marked the student absent.
         Attendance::create(['class_session_id' => $this->session->id, 'student_id' => $this->student->id, 'status' => 'absent']);
-        $result = app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session, $this->student);
+        $result = app(AttendanceService::class)->selfMarkOnline($this->session, $this->student);
 
         $this->assertTrue($result['already']);
         $this->assertSame(1, Attendance::where('class_session_id', $this->session->id)->where('student_id', $this->student->id)->count());
@@ -113,8 +177,8 @@ class OnlineSelfAttendanceTest extends TestCase
     public function test_self_mark_forbidden_for_inactive_student(): void
     {
         $this->student->update(['is_active' => false]);
-        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
-        app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session, $this->student->fresh());
+        $this->expectException(HttpException::class);
+        app(AttendanceService::class)->selfMarkOnline($this->session, $this->student->fresh());
     }
 
     public function test_join_route_marks_present_and_redirects_to_meeting(): void
@@ -143,11 +207,11 @@ class OnlineSelfAttendanceTest extends TestCase
 
     public function test_teacher_can_override_a_self_marked_row(): void
     {
-        app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session, $this->student);
+        app(AttendanceService::class)->selfMarkOnline($this->session, $this->student);
         $teacher = $this->session->batch->teacher;
 
         $this->actingAs($teacher);
-        app(\App\Services\AttendanceService::class)->markBulkAttendance(
+        app(AttendanceService::class)->markBulkAttendance(
             $this->session->id,
             [['student_id' => $this->student->id, 'status' => 'absent']],
             'Student was not actually present in the meeting.'
@@ -179,9 +243,9 @@ class OnlineSelfAttendanceTest extends TestCase
 
     public function test_self_mark_blocked_for_completed_session(): void
     {
-        $this->session->update(['status' => 'completed']);
+        $this->session->update(['status' => 'completed', 'teaching_status' => 'taken', 'teaching_recorded_at' => now()]);
 
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
-        app(\App\Services\AttendanceService::class)->selfMarkOnline($this->session->fresh(), $this->student);
+        $this->expectException(ValidationException::class);
+        app(AttendanceService::class)->selfMarkOnline($this->session->fresh(), $this->student);
     }
 }

@@ -29,8 +29,8 @@ return [
         ]],
         'enrollments' => ['label' => 'Admissions', 'icon' => 'fa-user-plus', 'actions' => [
             'view' => ['enrollments.index', 'enrollments.show', 'enrollments.details', 'enrollment-packages.show', 'level-plans.index'],
-            'create' => ['enrollments.create', 'enrollments.store', 'enrollment-packages.create', 'enrollment-packages.store', 'level-plans.next'],
-            'edit' => ['level-plans.cancel', 'enrollments.update-admission', 'enrollments.transfer', 'enrollments.correct-batch', 'enrollments.withdraw', 'enrollments.discount'],
+            'create' => ['enrollments.create', 'enrollments.store', 'enrollment-packages.create', 'enrollment-packages.store', 'level-plans.next', 'level-plans.prepare'],
+            'edit' => ['level-plans.cancel', 'enrollments.update-admission', 'enrollments.transfer', 'enrollments.correct-batch', 'enrollments.assign-batch', 'enrollments.withdraw', 'enrollments.discount'],
         ]],
         'teachers' => ['label' => 'Teachers', 'icon' => 'fa-chalkboard-teacher', 'actions' => [
             'view' => ['teachers.index', 'teachers.show'],

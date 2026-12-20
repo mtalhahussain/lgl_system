@@ -125,7 +125,7 @@ class FeeController extends Controller
         $end = $period->copy()->endOfMonth();
         $scope = fn ($query) => $query
             ->when(! empty($data['batch_id']), fn ($query) => $query->where('batch_id', $data['batch_id']))
-            ->when(! empty($data['course_id']), fn ($query) => $query->whereHas('batch', fn ($batch) => $batch->where('course_id', $data['course_id'])));
+            ->when(! empty($data['course_id']), fn ($query) => $query->where(fn ($levelQuery) => $levelQuery->whereHas('batch', fn ($batch) => $batch->where('course_id', $data['course_id']))->orWhere(fn ($pendingQuery) => $pendingQuery->whereNull('batch_id')->where('course_id', $data['course_id']))));
         $paymentQuery = Payment::whereBetween('paid_at', [$start, $end])->whereHas('enrollment', $scope)
             ->when(! empty($data['method']), fn ($query) => $query->where('method', $data['method']));
         $reversalQuery = PaymentReversal::whereBetween('payment_reversals.created_at', [$start, $end])->whereHas('payment.enrollment', $scope)

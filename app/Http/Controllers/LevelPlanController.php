@@ -34,10 +34,27 @@ class LevelPlanController extends Controller
         return view('level-plans.index', compact('plans', 'batches', 'status', 'counts'));
     }
 
+    public function prepare(Request $request, LevelPlan $plan, LevelPlanService $service)
+    {
+        if (is_array($request->input('schedule'))) {
+            $request->merge(['schedule' => array_values(array_filter($request->input('schedule'), fn ($row) => ! is_array($row) || filled($row['amount'] ?? null) || filled($row['due_date'] ?? null)))]);
+        }
+        $data = $request->validate(['schedule' => 'nullable|array|min:2|max:12',
+            'schedule.*.amount' => 'required|decimal:0,2|min:0|max:99999999.99', 'schedule.*.due_date' => 'required|date_format:Y-m-d']);
+        $enrollment = $service->prepareBeforeBatch($plan, $data['schedule'] ?? null);
+
+        return redirect(EnrollmentLink::detail($enrollment))->with('success', 'Fee agreement created. Record payments now and assign the batch later.');
+    }
+
     public function next(Request $request, LevelPlan $plan, LevelPlanService $service)
     {
-        $data = $request->validate(['batch_id' => 'required|integer|exists:batches,id', 'installments' => 'nullable|integer|min:1|max:12']);
-        $enrollment = $service->admitNext($plan, (int) $data['batch_id'], (int) ($data['installments'] ?? 1));
+        if (is_array($request->input('schedule'))) {
+            $request->merge(['schedule' => array_values(array_filter($request->input('schedule'), fn ($row) => ! is_array($row) || filled($row['amount'] ?? null) || filled($row['due_date'] ?? null)))]);
+        }
+        $data = $request->validate(['batch_id' => 'required|integer|exists:batches,id', 'installments' => 'nullable|integer|min:1|max:12',
+            'schedule' => 'nullable|array|min:2|max:12', 'schedule.*.amount' => 'required|decimal:0,2|min:0|max:99999999.99',
+            'schedule.*.due_date' => 'required|date_format:Y-m-d']);
+        $enrollment = $service->admitNext($plan, (int) $data['batch_id'], (int) ($data['installments'] ?? 1), $data['schedule'] ?? null);
         app(EnrollmentService::class)->notifyEnrollment($enrollment);
 
         return redirect(EnrollmentLink::detail($enrollment))->with('success', 'Next level admitted at the plan price.');

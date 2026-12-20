@@ -19,7 +19,7 @@ class LevelPlan extends Model
 
     protected function casts(): array
     {
-        return ['price' => 'decimal:2', 'shares' => 'array', 'cancelled_at' => 'datetime'];
+        return ['price' => 'decimal:2', 'pending_admission_fee' => 'decimal:2', 'shares' => 'array', 'cancelled_at' => 'datetime'];
     }
 
     public function student()
@@ -51,6 +51,10 @@ class LevelPlan extends Model
 
     public function nextLevel(): ?string
     {
+        $pending = $this->enrollments->first(fn ($row) => $row->batch_id === null && $row->status === 'active');
+        if ($pending) {
+            return $pending->batch->course->level;
+        }
         $admitted = $this->admissions();
 
         return collect($this->levels())->first(fn ($level) => ! $admitted->has($level));
@@ -61,8 +65,11 @@ class LevelPlan extends Model
     {
         $admitted = $this->admissions();
 
-        return $this->status === 'active' && $this->nextLevel() !== null && $admitted->isNotEmpty()
-            && $admitted->every(fn ($enrollment) => $enrollment->status === 'completed');
+        if ($this->status === 'active' && $this->enrollments->contains(fn ($row) => $row->batch_id === null && $row->status === 'active')) {
+            return true;
+        }
+
+        return $this->status === 'active' && $this->nextLevel() !== null && $admitted->every(fn ($enrollment) => $enrollment->status === 'completed');
     }
 
     /** The withdrawn admission blocking an active plan, if any: rejoin it by transfer or cancel the plan. */

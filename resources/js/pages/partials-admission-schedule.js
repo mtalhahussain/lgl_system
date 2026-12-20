@@ -1,21 +1,55 @@
 export function init(config) {
-    const paymentMode = document.getElementById('installments');
+    const paymentMode = document.getElementById('fee_mode_installments');
     const scheduleRows = document.getElementById('schedule_rows');
     if (!paymentMode || !scheduleRows) return;
     const form = paymentMode.form;
-    const usesSchedule = () => paymentMode.value === 'installments'
-        && !(form.elements.multi_level?.value === '1' && form.elements.plan_payment_mode?.value === 'upfront');
+    const paymentPlan = document.getElementById('level_payment_plan');
+    const isMultiLevel = () => form.elements.multi_level?.value === '1';
+    const usesSchedule = () => isMultiLevel()
+        ? form.elements.plan_payment_mode?.value === 'per_level' : paymentMode.checked;
     // RadioNodeList.value is used for the admission type and package payment choices.
     function showSchedule() {
+        const batch = form.elements.batch_id;
+        if (batch?.tagName === 'SELECT') {
+            batch.required = false;
+            if (batch.options[0]?.value === '') {
+                batch.options[0].textContent = 'Assign batch later';
+            }
+        }
+        const startingLevel = form.elements.plan_start_level;
+        const startingLevelGroup = document.getElementById('plan_start_level_group');
+        if (startingLevel && startingLevelGroup) {
+            const visible = isMultiLevel() && !batch?.value;
+            startingLevelGroup.hidden = !visible;
+            startingLevel.disabled = !visible;
+        }
+        if (paymentPlan) {
+            paymentPlan.hidden = isMultiLevel();
+            paymentPlan.disabled = false;
+        }
+        const level = form.elements.course_id;
+        const courseGroup = document.getElementById('unassigned_course_group');
+        if (level && courseGroup) {
+            courseGroup.hidden = isMultiLevel() || Boolean(batch?.value);
+            level.disabled = courseGroup.hidden;
+        }
         const enabled = usesSchedule();
-        scheduleRows.hidden = !enabled;
+        scheduleRows.hidden = !usesSchedule();
+
         scheduleRows.querySelectorAll('input').forEach((input, index) => {
             input.disabled = !enabled;
-            input.required = enabled && Boolean(form.elements.batch_id?.value) && index < 4;
+            input.required = enabled && index < 4;
         });
         paymentMode.setAttribute('aria-expanded', String(enabled));
     }
-    form.addEventListener('change', showSchedule);
+    form.addEventListener('change', event => {
+        if (event.target.name === 'multi_level') {
+            form.querySelectorAll('[name="fee_payment_mode"], [name="plan_payment_mode"]').forEach(input => {
+                input.checked = false;
+            });
+        }
+        showSchedule();
+    });
     showSchedule();
 
     const preview = document.querySelector('[data-fee-preview]');
@@ -27,12 +61,12 @@ export function init(config) {
     const money = value => preview.dataset.feePreview + ' ' + (value / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
     function updatePreview() {
         const fields = form.elements;
-        const gross = Number(fields.batch_id.selectedOptions[0]?.dataset.levelFee);
+        const gross = Number((fields.batch_id.value ? fields.batch_id : fields.course_id)?.selectedOptions[0]?.dataset.levelFee);
         const level = gross - minor(fields.discount_amount.value);
         const admission = minor(fields.admission_fee?.value);
         preview.hidden = !Number.isFinite(level + admission);
         preview.textContent = level < 0 ? 'Discount cannot exceed the level fee.'
-            : 'Level payable ' + money(level) + (usesSchedule() ? ' / Custom installment dates' : ' / Full Pay')
+            : 'Level payable ' + money(level) + (usesSchedule() ? ' / Custom installment dates' : ' / Full Now')
                 + (admission > 0 ? ' / Admission fee ' + money(admission) + ' (separate receipt)' : '');
     }
     form.addEventListener('input', updatePreview);

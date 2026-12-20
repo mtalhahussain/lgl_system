@@ -6,10 +6,13 @@ use App\Models\Batch;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\LevelPlan;
+use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\SystemNotification;
 use App\Services\EnrollmentService;
+use App\Services\LevelPlanService;
 use App\Services\PaymentService;
+use App\Support\EnrollmentLink;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
@@ -46,6 +49,99 @@ class LevelPlanTest extends TestCase
             'plan_target_level' => 'B1', 'plan_price' => '300', 'plan_payment_mode' => 'per_level']);
     }
 
+    public function test_unassigned_installment_plan_records_payments_now_and_assignment_preserves_every_record(): void
+    {
+        $this->register(['batch_id' => '', 'plan_start_level' => 'A1', 'admission_fee' => '20', 'payment_choice_required' => '1',
+            'schedule' => [['amount' => '30.00', 'due_date' => today()->toDateString()], ['amount' => '45.00', 'due_date' => today()->addDays(13)->toDateString()]],
+            'received_fee' => '30', 'received_admission_fee' => '20', 'received_method' => 'cash', 'received_key' => 'pending-installment-001'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $plan = LevelPlan::sole();
+        $row = Enrollment::sole();
+        $this->assertNull($row->batch_id);
+        $this->assertSame('45.00', $row->remaining_fee);
+        $this->assertSame(0, $row->charges()->sole()->dueMinor());
+        $this->assertDatabaseCount('payments', 2);
+        $schedule = $row->feeInstallments()->orderBy('id')->get()->map->getAttributes()->all();
+        $receipts = Payment::orderBy('id')->get()->map->getAttributes()->all();
+        $url = EnrollmentLink::detail($row);
+        $this->get($url)->assertOk()->assertSee('Assign first batch')->assertSee('Awaiting batch');
+        $this->get('/fees')->assertOk()->assertSee('Plan Learner');
+        $this->get('/fees/reports?year='.today()->year.'&month='.today()->month.'&course_id='.$row->course_id)->assertOk();
+        $this->get('/level-plans')->assertOk()->assertSee('Awaiting first batch');
+        $this->post(route('level-plans.next', $plan), ['batch_id' => $this->batches['A2']->id])->assertSessionHasErrors('batch_id');
+        $this->post(route('level-plans.next', $plan), ['batch_id' => $this->batches['A1']->id])->assertSessionHasNoErrors();
+        $this->assertSame($this->batches['A1']->id, $row->fresh()->batch_id);
+        $this->assertSame($schedule, $row->feeInstallments()->orderBy('id')->get()->map->getAttributes()->all());
+        $this->assertSame($receipts, Payment::orderBy('id')->get()->map->getAttributes()->all());
+        $this->assertDatabaseCount('enrollments', 1);
+        $this->assertDatabaseCount('enrollment_charges', 1);
+        $this->post(route('enrollments.assign-batch', $row), ['batch_id' => $this->batches['A1']->id])->assertSessionHasErrors('batch_id');
+    }
+
+    public function test_unassigned_upfront_plan_records_full_package_and_admission_payments_before_batch(): void
+    {
+        $this->register(['batch_id' => '', 'plan_start_level' => 'A1', 'plan_payment_mode' => 'upfront', 'admission_fee' => '15',
+            'received_fee' => '300', 'received_admission_fee' => '15', 'received_method' => 'bank', 'received_key' => 'pending-upfront-key001'])
+            ->assertSessionHasNoErrors();
+        $plan = LevelPlan::sole();
+        $this->assertDatabaseCount('enrollments', 1);
+        $this->assertDatabaseCount('enrollment_charges', 2);
+        $this->assertDatabaseCount('payments', 2);
+        $charge = app(LevelPlanService::class)->packageCharge($plan);
+        $this->assertSame(0, $charge->dueMinor());
+        $payment = Payment::where('enrollment_charge_id', $charge->id)->sole();
+        $this->assertSame('Awaiting batch', $payment->receipt_details['batch_name']);
+        $this->get(route('payments.show', $payment))->assertOk();
+        $anotherCourse = Course::create(['name' => 'Another German A1', 'level' => 'A1', 'total_fee' => '130', 'teacher_per_student_amount' => 0, 'duration_weeks' => 8, 'is_active' => true]);
+        $anotherBatch = Batch::create(['name' => 'Alternative A1', 'course_id' => $anotherCourse->id, 'teacher_id' => $this->batches['A1']->teacher_id,
+            'start_date' => today(), 'end_date' => today()->addMonth(), 'status' => 'ongoing', 'max_students' => 10]);
+        $this->post(route('level-plans.next', $plan), ['batch_id' => $anotherBatch->id])->assertSessionHasNoErrors();
+        $this->assertSame($anotherBatch->id, Enrollment::sole()->batch_id);
+        $this->assertDatabaseCount('payments', 2);
+        $this->assertDatabaseCount('enrollment_charges', 2);
+        $this->assertSame('Awaiting batch', $payment->fresh()->receipt_details['batch_name']);
+    }
+
+    public function test_unassigned_plan_requires_valid_schedule_and_rolls_back_failed_payment(): void
+    {
+        $base = ['batch_id' => '', 'plan_start_level' => 'A1', 'payment_choice_required' => '1'];
+        $this->register($base)->assertSessionHasErrors('schedule');
+        $this->assertDatabaseCount('level_plans', 0);
+        $this->register($base + ['schedule' => [['amount' => '30', 'due_date' => today()->toDateString()], ['amount' => '45', 'due_date' => today()->addDays(10)->toDateString()]],
+            'received_fee' => '76', 'received_method' => 'cash', 'received_key' => 'overpaid-pending-key01'])->assertSessionHasErrors();
+        $this->assertDatabaseCount('enrollments', 0);
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseMissing('users', ['email' => 'plan@example.com']);
+    }
+
+    public function test_unassigned_upfront_plan_can_be_cancelled_but_cannot_then_assign(): void
+    {
+        $this->register(['batch_id' => '', 'plan_payment_mode' => 'upfront'])->assertSessionHasNoErrors();
+        $plan = LevelPlan::sole();
+        $this->assertSame('A1', $plan->from_level);
+        $this->patch(route('level-plans.cancel', $plan), ['cancel_reason' => 'No longer needed'])->assertSessionHasNoErrors();
+        $this->post(route('enrollments.assign-batch', Enrollment::sole()), ['batch_id' => $this->batches['A1']->id])->assertSessionHasErrors('batch_id');
+        $this->assertNull(Enrollment::sole()->batch_id);
+    }
+
+    public function test_older_pending_plan_can_prepare_fees_and_collect_without_batch(): void
+    {
+        $student = User::factory()->create(['role' => 'student', 'is_active' => true]);
+        $plan = LevelPlan::create(['student_id' => $student->id, 'course_name' => 'German', 'from_level' => 'A1', 'to_level' => 'A2',
+            'price' => '150.00', 'payment_mode' => 'upfront', 'status' => 'active', 'pending_admission_fee' => '12',
+            'shares' => ['A1' => ['course_id' => $this->batches['A1']->course_id, 'share' => '75.00'], 'A2' => ['course_id' => $this->batches['A2']->course_id, 'share' => '75.00']]]);
+        $this->get('/level-plans')->assertOk()->assertSee('Set fees now');
+        $this->post(route('level-plans.prepare', $plan))->assertSessionHasNoErrors();
+        $row = Enrollment::sole();
+        $this->assertNull($row->batch_id);
+        $this->assertDatabaseCount('enrollment_charges', 2);
+        $charge = app(LevelPlanService::class)->packageCharge($plan);
+        app(PaymentService::class)->payCharge($charge->id, '150', 'cash', 'legacy-plan-payment-001', $this->admin);
+        $this->assertSame(0, $charge->fresh()->dueMinor());
+        $this->post(route('level-plans.prepare', $plan))->assertSessionHasErrors('plan');
+        $this->assertDatabaseCount('enrollments', 1);
+    }
+
     private function completeA1(): void
     {
         $batch = $this->batches['A1'];
@@ -57,8 +153,10 @@ class LevelPlanTest extends TestCase
     {
         Notification::fake();
         $this->get('/students/create')->assertOk()->assertSee('Admission type')->assertSee('id="admission_type_plan"', false)
-            ->assertSee('name="plan_price"', false)->assertSee('Full price now');
-        $this->register(['admission_fee' => '20', 'installments' => 2, 'discount_amount' => '5'])->assertSessionHasNoErrors();
+            ->assertSee('name="plan_price"', false)->assertSee('Full Now');
+        $this->register(['admission_fee' => '20', 'payment_choice_required' => '1', 'discount_amount' => '5',
+            'schedule' => [['amount' => '37.50', 'due_date' => today()->toDateString()],
+                ['amount' => '37.50', 'due_date' => today()->addDays(11)->toDateString()]]])->assertSessionHasNoErrors();
         $plan = LevelPlan::sole();
         $this->assertSame(['A1', 'A2', 'B1'], $plan->levels());
         $this->assertSame(['75.00', '75.00', '150.00'], array_column($plan->shares, 'share'));

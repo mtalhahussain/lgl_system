@@ -35,7 +35,7 @@ class EnrollmentController extends Controller
         $list = ListQuery::for(Enrollment::with(['student:id,name,email,role', 'batch:id,name,course_id', 'batch.course:id,name,level']), $request)
             ->search(['student.name', 'student.email'])
             ->filter('status', fn ($query, $status) => $query->where('status', $status), array_keys($statuses))
-            ->filter('course_id', fn ($query, $id) => $query->whereHas('batch', fn ($batch) => $batch->where('course_id', $id)), $courses->keys()->all())
+            ->filter('course_id', fn ($query, $id) => $query->where(fn ($levelQuery) => $levelQuery->whereHas('batch', fn ($batch) => $batch->where('course_id', $id))->orWhere(fn ($pendingQuery) => $pendingQuery->whereNull('batch_id')->where('course_id', $id))), $courses->keys()->all())
             ->filter('batch_id', fn ($query, $id) => $query->where('batch_id', $id), $batches->keys()->all())
             ->dateRange('enrollment_date')
             ->sorts(['admitted' => 'enrollment_date',
@@ -59,6 +59,15 @@ class EnrollmentController extends Controller
             ['name' => 'from', 'label' => 'Admitted from', 'type' => 'date'], ['name' => 'to', 'label' => 'Admitted to', 'type' => 'date']];
 
         return view('admin.enrollments.index', ['enrollments' => $list->paginate(), 'kpis' => $kpis, 'filters' => $filters, 'statuses' => $statuses]);
+    }
+
+    public function assignBatch(Request $request, Enrollment $enrollment)
+    {
+        $this->authorize('update', $enrollment);
+        $data = $request->validate(['batch_id' => 'required|integer|exists:batches,id']);
+        $assigned = $this->enrollmentService->assignBatch($enrollment, (int) $data['batch_id']);
+        $this->enrollmentService->notifyEnrollment($assigned);
+        return redirect(EnrollmentLink::detail($assigned))->with('success', 'Batch assigned. Existing fee schedule, payments and receipts preserved.');
     }
 
     public function create(Request $request)

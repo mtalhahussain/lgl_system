@@ -88,6 +88,11 @@ class StudentController extends Controller
         $data = $request->validate(\App\Services\StudentRegistrationService::rules($request->filled('student_id'), $request->input('student_id')));
         $student = app(\App\Services\StudentRegistrationService::class)->register($data);
 
+        if (! $request->filled('batch_id') && ($request->boolean('multi_level') || $request->filled('course_id')) && can_route('enrollments.show')) {
+            $agreement = $student->enrollments()->latest('id')->first();
+            return redirect(\App\Support\EnrollmentLink::detail($agreement))->with('success', 'Admission, fee schedule and received payments saved. Assign the batch later from this admission.');
+        }
+
         return redirect()->route('students.index')->with('success', $request->filled('batch_id')
             ? 'Student registered and enrolled. Fee plan created.' : 'Student registered. No batch selected; admission can be added later.');
     }
@@ -183,7 +188,11 @@ class StudentController extends Controller
         $enrollments = auth()->user()->enrollments()->with(['batch.course' => fn ($query) => $query->select('id', 'name', 'level')
             ->withCount(['materials' => fn ($materials) => $materials->accessibleTo(auth()->user())])])->orderByDesc('id')->get();
         $sessions = ClassSession::whereHas('batch.enrollments', fn ($query) => $query->where('student_id', auth()->id())->where('status', 'active'))
-            ->whereIn('status', ['scheduled', 'ongoing'])->whereDate('session_date', '>=', today())->with('batch:id,name,meeting_link,meeting_platform,status')->orderBy('session_date')->orderBy('start_time')->limit(10)->get();
+            ->whereIn('status', ['scheduled', 'ongoing', 'completed'])
+            ->where(fn ($query) => $query->whereDate('session_date', '>=', today())
+                ->orWhere(fn ($live) => $live->whereNotNull('teaching_started_at')->whereNull('teaching_status'))
+                ->orWhereDate('teaching_recorded_at', '>=', today()))
+            ->with('batch:id,name,meeting_link,meeting_platform,status')->orderBy('session_date')->orderBy('start_time')->limit(10)->get();
         $attendance = Attendance::getAttendanceStats(auth()->id());
         $unmarked = max(0, app(AttendanceService::class)->expectedStudentSessions(auth()->id()) - $attendance['total']);
 

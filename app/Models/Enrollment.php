@@ -11,6 +11,7 @@ class Enrollment extends Model
 
     protected $fillable = [
         'batch_id',
+        'course_id',
         'student_id',
         'enrollment_date',
         'status',
@@ -54,7 +55,14 @@ class Enrollment extends Model
 
     public function batch()
     {
-        return $this->belongsTo(Batch::class);
+        // Compatibility display for a real financial agreement awaiting a batch; never persisted as a batch.
+        return $this->belongsTo(Batch::class)->withDefault(function (Batch $batch, Enrollment $enrollment) {
+            if ($enrollment->batch_id === null && $enrollment->course_id) {
+                $batch->name = 'Awaiting batch';
+                $batch->course_id = $enrollment->course_id;
+                $batch->setRelation('course', Course::find($enrollment->course_id));
+            }
+        });
     }
 
     public function student()

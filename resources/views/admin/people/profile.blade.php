@@ -208,7 +208,7 @@
             </div>
             <div class="pad-panel-sm">
                 Admission #{{ $selected->id }} &middot; {{ $selected->enrollment_date?->format('d M Y') }}
-                @if(can_route('batches.show'))<a class="ms-2" href="{{ route('batches.show', $selected->batch) }}">View batch</a>@endif
+                @if($selected->batch_id && can_route('batches.show'))<a class="ms-2" href="{{ route('batches.show', $selected->batch) }}">View batch</a>@endif
                 @if(can_route('fees.student'))<a class="ms-2" href="{{ route('fees.student', $person) }}">Fees and payments</a>@endif
                 @if($canEditAdmission && ! $editingAdmission)
                     <a class="ms-2" href="{{ route('students.show', ['student' => $person, 'admission' => $selected->id, 'edit_admission' => 1]) }}#admission-details">Edit Admission</a>

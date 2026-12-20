@@ -19,6 +19,7 @@
             <tbody>
             @forelse($plans as $plan)
                 @php
+                    $pendingAdmission = $plan->enrollments->first(fn ($row) => $row->batch_id === null && $row->status === 'active');
                     $admitted = $plan->admissions();
                     $next = $plan->nextLevel();
                     $due = $plan->isNextDue();
@@ -45,6 +46,7 @@
                         @if($withdrawn)<x-list.status value="withdrawn" :label="'Withdrawn from '.$withdrawn->batch?->course?->level" />
                             <span class="cell-sub">Rejoin a same-level batch to continue the plan, or cancel it.
                                 @if(can_route('enrollments.transfer'))<a href="{{ \App\Support\EnrollmentLink::detail($withdrawn) }}#transfer-batch">Rejoin</a>@endif</span>
+                        @elseif($due && ($admitted->isEmpty() || $pendingAdmission))<x-list.status value="pending" label="Awaiting first batch" /><span class="cell-sub">Assign a {{ $next }} batch below. @if($pendingAdmission)Fees and received payments are on the saved admission.@else Admission fee: {{ currency_format($plan->pending_admission_fee) }}.@endif</span>
                         @elseif($due)<x-list.status value="due" :label="'Next: '.$next" />
                         @elseif($plan->status === 'active')<x-list.status value="active" :label="$next ? 'In progress' : 'Final level'" />
                         @else<x-list.status :value="$plan->status" />@endif
@@ -56,6 +58,24 @@
                         @endif
                     </td>
                     <td class="text-end">
+                        @if($due && $admitted->isEmpty() && can_route('level-plans.prepare'))
+                            <details class="mb-2 text-start">
+                                <summary class="fw-semibold summary-sm">Set fees now — assign batch later</summary>
+                                <form class="mt-2" method="post" action="{{ route('level-plans.prepare', $plan) }}">
+                                    @csrf
+                                    @if($plan->payment_mode === 'per_level')
+                                        <p class="form-text">Amounts must total {{ currency_format($plan->shareFor($plan->from_level)) }}.</p>
+                                        @for($i = 0; $i < 12; $i++)
+                                            <label class="form-label" for="prepare_amount_{{ $plan->id }}_{{ $i }}">Installment {{ $i + 1 }} amount</label>
+                                            <input class="form-control mb-2" id="prepare_amount_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][amount]" type="number" min="0" step="0.01" @required($i < 2)>
+                                            <label class="form-label" for="prepare_date_{{ $plan->id }}_{{ $i }}">Due date</label>
+                                            <input class="form-control mb-2" id="prepare_date_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][due_date]" type="date" @required($i < 2)>
+                                        @endfor
+                                    @endif
+                                    <button class="btn btn-primary">Create fee agreement</button>
+                                </form>
+                            </details>
+                        @endif
                         @if($due && can_route('level-plans.next'))
                             <details class="mb-2 text-start">
                                 <summary class="fw-semibold summary-sm">Add to {{ $next }}</summary>
@@ -70,13 +90,25 @@
                                                 <option value="{{ $batch->id }}">{{ $batch->name }} | {{ $batch->course->name }} | {{ $batch->teacher?->name ?? 'Unassigned' }} | {{ $batch->start_date?->format('d M Y') }}</option>
                                             @endforeach
                                         </select>
-                                        @if($plan->payment_mode === 'per_level')
+                                        @if($pendingAdmission)
+                                            <p class="form-text">Fees and payments are already recorded. Assigning the batch keeps the existing agreement unchanged.</p>
+                                        @elseif($plan->payment_mode === 'per_level' && $admitted->isEmpty())
+                                            <p class="form-text">Enter at least two amounts and due dates totaling {{ currency_format($plan->shareFor($next)) }}. Charges are collected separately.</p>
+                                            @for($i = 0; $i < 12; $i++)
+                                                <div class="mb-2">
+                                                    <label class="form-label" for="pending_amount_{{ $plan->id }}_{{ $i }}">Installment {{ $i + 1 }} amount</label>
+                                                    <input class="form-control" id="pending_amount_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][amount]" type="number" min="0" step="0.01" @required($i < 2)>
+                                                    <label class="form-label" for="pending_date_{{ $plan->id }}_{{ $i }}">Due date</label>
+                                                    <input class="form-control" id="pending_date_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][due_date]" type="date" min="{{ today()->toDateString() }}" @required($i < 2)>
+                                                </div>
+                                            @endfor
+                                        @elseif($plan->payment_mode === 'per_level')
                                             <label class="form-label" for="installments_{{ $plan->id }}">Installments</label>
                                             <select class="form-select mb-2" id="installments_{{ $plan->id }}" name="installments">
                                                 @for($number = 1; $number <= 12; $number++)<option value="{{ $number }}">{{ $number === 1 ? '1 — full share due' : $number.' monthly installments' }}</option>@endfor
                                             </select>
                                         @else
-                                            <p class="form-text">Paid upfront: no new fee for this level.</p>
+                                            <p class="form-text">{{ $admitted->isEmpty() ? 'The full package charge is created on this first admission, for collection under Separate charges.' : 'Paid upfront: no new fee for this level.' }}</p>
                                         @endif
                                         <button class="btn btn-primary w-100">Add to {{ $next }}</button>
                                     </form>

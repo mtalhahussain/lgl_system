@@ -199,20 +199,17 @@ class ClassSession extends Model
         if ($this->status === 'cancelled' || $this->batch->status === 'cancelled') {
             return ['open' => false, 'status' => null, 'message' => 'This class has been cancelled.'];
         }
-        if ($this->status === 'completed') {
-            return ['open' => false, 'status' => null, 'message' => 'Attendance for this class is already finalized.'];
+        if ($this->teaching_status || ($this->status === 'completed' && ! $this->teaching_started_at)) {
+            return ['open' => false, 'status' => null, 'message' => 'Class ended.'];
         }
-        if (! $this->session_date->isSameDay($now)) {
-            return ['open' => false, 'status' => null, 'message' => 'Self check-in is only available on the class day.'];
+        if (! $this->teaching_started_at || $now->lt($this->teaching_started_at)) {
+            return ['open' => false, 'status' => null, 'message' => 'Waiting for the teacher to start this class.'];
         }
-        $start = $this->startAt();
-        if ($now->lt($start->copy()->subMinutes(15))) {
-            return ['open' => false, 'status' => null, 'message' => 'Join opens 15 minutes before the class.'];
+        if (! ($this->meeting_link ?: $this->batch->meeting_link)) {
+            return ['open' => false, 'status' => null, 'message' => 'No meeting link is set for this class.'];
         }
-        if ($now->gt($this->endAt())) {
-            return ['open' => false, 'status' => null, 'message' => 'This class has ended; your teacher will mark attendance.'];
-        }
-
+        // Early starts do not penalize students arriving at the scheduled time; late starts use actual time.
+        $start = $this->startAt()->max($this->teaching_started_at);
         return ['open' => true, 'status' => $now->lte($start->copy()->addMinutes(10)) ? 'present' : 'late', 'message' => null];
     }
 

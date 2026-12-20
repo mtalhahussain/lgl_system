@@ -371,10 +371,13 @@ class ClassSessionController extends Controller
             abort(403, 'You can only start sessions for your assigned batches.');
         }
 
+        $meeting = $classSession->meeting_link ?: $classSession->batch->meeting_link;
+        if ($classSession->isOnline() && ! $meeting) {
+            return redirect()->route('class-sessions.show', $classSession)->with('error', 'Set a meeting link before starting the online class.');
+        }
         app(ClassTeachingService::class)->record($classSession, 'start');
-
-        if ($classSession->isOnline() && $classSession->meeting_link) {
-            return redirect()->away($classSession->meeting_link);
+        if ($classSession->isOnline() && $meeting) {
+            return redirect()->away($meeting);
         }
 
         return redirect()->route('class-sessions.show', $classSession)

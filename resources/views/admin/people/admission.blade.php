@@ -3,9 +3,26 @@
     $progress = (int) min(100, round($enrollment->payment_progress_percentage));
     $installments = $enrollment->feeInstallments->sortBy('due_date');
     $rejoining = $enrollment->status === 'dropped' && can_route('enrollments.transfer');
-    $showActions = $enrollment->status === 'active'
+    $showActions = $enrollment->batch_id && $enrollment->status === 'active'
         && (can_route('enrollments.withdraw') || can_route('enrollments.transfer') || can_route('enrollments.correct-batch'));
 @endphp
+@if(!$enrollment->batch_id)
+    <div class="alert alert-info">Awaiting batch assignment. Fee schedule and received payments are already recorded.</div>
+    @if($enrollment->status === 'active' && can_route('enrollments.assign-batch'))
+        <section class="panel mb-3"><div class="panel-heading"><h2>Assign first batch</h2></div><div class="pad-panel-sm">
+            <form method="post" action="{{ route('enrollments.assign-batch', $enrollment) }}">
+                @csrf
+                <label class="form-label" for="assign_batch_id">Batch for {{ $enrollment->batch->course->level }}</label>
+                <select class="form-select mb-2" id="assign_batch_id" name="batch_id" required>
+                    <option value="">Choose an available batch</option>
+                    @foreach($transferBatches as $batch)<option value="{{ $batch->id }}">{{ $batch->name }}</option>@endforeach
+                </select>
+                <button class="btn btn-primary">Assign batch</button>
+                <p class="form-text">Existing fees, installments, payments and receipts stay unchanged.</p>
+            </form>
+        </div></section>
+    @endif
+@endif
 @if($enrollment->levelPlan)
     @php $plan = $enrollment->levelPlan; @endphp
     <div class="alert alert-info">Part of multi-level plan {{ $plan->label }} ({{ currency_format($plan->price) }}, {{ strtolower(\App\Models\LevelPlan::MODES[$plan->payment_mode] ?? $plan->payment_mode) }}). This level's share is {{ currency_format($plan->shareFor($enrollment->batch->course->level)) }}; the price is fixed by the plan.

@@ -206,6 +206,7 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
         ->middleware('role:admin')->only(['index', 'create', 'store', 'show']);
     Route::patch('/students/{student}/admissions/{enrollment}', [EnrollmentController::class, 'updateAdmission'])
         ->whereNumber('student')->whereNumber('enrollment')->name('enrollments.update-admission')->middleware('role:admin');
+    Route::post('/enrollments/{enrollment}/assign-batch', [EnrollmentController::class, 'assignBatch'])->name('enrollments.assign-batch')->middleware('role:admin');
     Route::post('/enrollments/{enrollment}/transfer', [EnrollmentController::class, 'transfer'])
         ->name('enrollments.transfer')->middleware('role:admin');
     Route::patch('/enrollments/{enrollment}/correct-batch', [EnrollmentController::class, 'correctBatch'])
@@ -216,6 +217,7 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
         ->name('enrollments.discount')->middleware('role:admin');
     Route::get('/level-plans', [\App\Http\Controllers\LevelPlanController::class, 'index'])
         ->name('level-plans.index')->middleware('role:admin');
+    Route::post('/level-plans/{plan}/prepare', [\App\Http\Controllers\LevelPlanController::class, 'prepare'])->name('level-plans.prepare')->middleware('role:admin');
     Route::post('/level-plans/{plan}/next', [\App\Http\Controllers\LevelPlanController::class, 'next'])
         ->name('level-plans.next')->middleware('role:admin');
     Route::patch('/level-plans/{plan}/cancel', [\App\Http\Controllers\LevelPlanController::class, 'cancel'])

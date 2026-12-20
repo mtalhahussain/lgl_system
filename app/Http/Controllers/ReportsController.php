@@ -44,7 +44,7 @@ class ReportsController extends Controller
                 ->when(! empty($filters['start_date']), fn ($query) => $query->whereDate('enrollment_date', '>=', $filters['start_date']))
                 ->when(! empty($filters['end_date']), fn ($query) => $query->whereDate('enrollment_date', '<=', $filters['end_date']))
                 ->when(! empty($filters['batch_id']), fn ($query) => $query->where('batch_id', $filters['batch_id']))
-                ->when(! empty($filters['course_id']), fn ($query) => $query->whereHas('batch', fn ($batch) => $batch->where('course_id', $filters['course_id']))), $request)
+                ->when(! empty($filters['course_id']), fn ($query) => $query->where(fn ($levelQuery) => $levelQuery->whereHas('batch', fn ($batch) => $batch->where('course_id', $filters['course_id']))->orWhere(fn ($pendingQuery) => $pendingQuery->whereNull('batch_id')->where('course_id', $filters['course_id'])))), $request)
                 ->search(['student.name'])
                 ->filter('status', fn ($query, $status) => $query->where('status', $status), ['active', 'completed', 'dropped', 'transferred'])
                 ->sorts(['date' => 'enrollment_date', 'student' => fn ($query, $direction) => $query->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'enrollments.student_id'), $direction)], '-date');

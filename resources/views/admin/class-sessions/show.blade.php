@@ -6,14 +6,16 @@
     $counts = $records->countBy('status');
     $meeting = $classSession->meeting_link ?: $classSession->batch->meeting_link;
     $cancelled = $classSession->status === 'cancelled';
+    $onlineStatus = $cancelled ? 'cancelled' : ($classSession->teaching_status || ($classSession->status === 'completed' && !$classSession->teaching_started_at) ? 'completed' : ($classSession->teaching_started_at ? 'ongoing' : 'scheduled'));
 @endphp
-<x-show.hero icon="fa-chalkboard" :eyebrow="'Class session · '.$classSession->batch->name" :title="$classSession->topic" :status="$classSession->teaching_status === 'missed' ? 'missed' : $classSession->status">
+<div id="online-class-header" data-online-refresh>
+<x-show.hero icon="fa-chalkboard" :eyebrow="'Class session · '.$classSession->batch->name" :title="$classSession->topic" :status="$classSession->teaching_status === 'missed' ? 'missed' : ($classSession->isOnline() ? $onlineStatus : $classSession->status)">
     <x-slot:meta>
         <span><i class="fas fa-calendar" aria-hidden="true"></i>{{ $classSession->session_date->format('D, d M Y') }}</span>
         <span><i class="fas fa-clock" aria-hidden="true"></i>{{ $classSession->start_time?->format('h:i A') }}–{{ $classSession->end_time?->format('h:i A') }}</span>
         @if($classSession->batch->teacher)<span><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i>{{ $classSession->batch->teacher->name }}</span>@endif
     </x-slot:meta>
-    @if($meeting && ! $cancelled)
+    @if($meeting && ! $cancelled && (!$classSession->isOnline() || ($classSession->teaching_started_at && !$classSession->teaching_status)))
         <a class="btn btn-success" href="{{ $meeting }}" target="_blank" rel="noopener noreferrer"><i class="fas fa-video me-1" aria-hidden="true"></i>Join class</a>
     @endif
     @unless($cancelled)
@@ -22,6 +24,7 @@
     @endunless
     <a class="btn btn-outline-secondary" href="{{ route('batches.show', $classSession->batch) }}"><i class="fas fa-layer-group me-1" aria-hidden="true"></i>Batch</a>
 </x-show.hero>
+</div>
 
 <section class="panel mb-4" aria-labelledby="teaching-heading">
     <div class="panel-heading"><h2 id="teaching-heading">Teaching record · {{ $classSession->teachingLabel() }}</h2></div>
@@ -45,13 +48,26 @@
         @foreach($classSession->makeupClasses as $makeup)
             <p class="small"><a href="{{ route('class-sessions.show', $makeup) }}">Makeup: {{ $makeup->session_date->format('d M Y') }} {{ $makeup->start_time?->format('h:i A') }}</a> · {{ $makeup->teachingLabel() }}</p>
         @endforeach
+        <div id="online-teaching-actions" data-online-refresh>
+            @if($classSession->isOnline())
+                <p class="fw-semibold">{{ $cancelled ? 'Class cancelled' : ($onlineStatus === 'completed' ? 'Class ended' : ($classSession->teaching_started_at ? 'Class is live' : 'Waiting to start')) }}</p>
+                @if($classSession->teaching_started_at)<p>Actual start: {{ $classSession->teaching_started_at->format('d M h:i A') }}</p>@endif
+                @if($classSession->teaching_recorded_at)<p>Actual end: {{ $classSession->teaching_recorded_at->format('d M h:i A') }}</p>@endif
+                @if($meeting && $classSession->teaching_started_at && !$classSession->teaching_status && !$cancelled)
+                    <a class="btn btn-success mb-2" href="{{ $meeting }}" target="_blank" rel="noopener noreferrer">Open meeting</a>
+                @endif
+                <p class="form-text">You can start early today and finish after the scheduled time. Use End class here when finished, and end the meeting for everyone in your meeting app.</p>
+            @endif
+            @if(!$classSession->teaching_status && !$cancelled && $classSession->batch->status !== 'cancelled' && $classSession->session_date->lte(today()))
+                <div class="d-flex flex-wrap gap-2">
+                    @unless($classSession->teaching_started_at)
+                        @if(can_route('class-sessions.start'))<form method="post" action="{{ route('class-sessions.start', $classSession) }}" @if($classSession->isOnline()) target="_blank" rel="noopener noreferrer" @endif>@csrf<button class="btn btn-outline-primary">Start class</button></form>@endif
+                    @endunless
+                    @if(can_route('class-sessions.end'))<form method="post" action="{{ route('class-sessions.end', $classSession) }}" data-confirm="End this class and record it as taken?">@csrf<button class="btn btn-primary">{{ $classSession->isOnline() ? 'End class' : 'Class taken' }}</button></form>@endif
+                </div>
+            @endif
+        </div>
         @if(!$classSession->teaching_status && !$cancelled && $classSession->batch->status !== 'cancelled' && $classSession->session_date->lte(today()))
-            <div class="d-flex flex-wrap gap-2">
-                @unless($classSession->teaching_started_at)
-                    @if(can_route('class-sessions.start'))<form method="post" action="{{ route('class-sessions.start', $classSession) }}">@csrf<button class="btn btn-outline-primary">Start class</button></form>@endif
-                @endunless
-                @if(can_route('class-sessions.end'))<form method="post" action="{{ route('class-sessions.end', $classSession) }}" data-confirm="Confirm you took this class? Your name and confirmation time will be recorded.">@csrf<button class="btn btn-primary">Class taken</button></form>@endif
-            </div>
             @unless($records->isNotEmpty())
                 <details class="mt-3"><summary class="fw-semibold">Class missed / teacher on leave</summary>
                     @if(can_route('class-sessions.missed'))<form method="post" class="mt-3" action="{{ route('class-sessions.missed', $classSession) }}">
@@ -115,4 +131,6 @@
         @endif
     </div>
 </div>
+<p class="form-text" data-online-refresh-message aria-live="polite">Class status updates every 10 seconds.</p>
+<template data-page-module="online-class-status"></template>
 @endsection

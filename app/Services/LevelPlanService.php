@@ -10,6 +10,7 @@ use App\Models\EnrollmentCharge;
 use App\Models\FeeRefund;
 use App\Models\LevelPlan;
 use App\Models\Setting;
+use App\Models\User;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -20,30 +21,35 @@ class LevelPlanService
     public function __construct(private EnrollmentService $enrollments) {}
 
     /**
-     * Registers the plan together with the first level's admission. The package price is split across the
+     * Registers the plan, optionally together with the first level's admission. The package price is split across the
      * levels in proportion to their current normal fees; the last level takes the exact remainder.
      */
-    public function start(int $studentId, int $batchId, string $targetLevel, int $priceMinor, string $mode, int $installments = 1,
-        ?array $schedule = null, int $admissionMinor = 0): Enrollment
+    public function start(int $studentId, ?int $batchId, string $targetLevel, int $priceMinor, string $mode, int $installments = 1,
+        ?array $schedule = null, int $admissionMinor = 0, ?string $startLevel = null): ?Enrollment
     {
         if (! array_key_exists($mode, LevelPlan::MODES)) {
             throw ValidationException::withMessages(['plan_payment_mode' => 'Choose how the package price is paid.']);
         }
 
-        return DB::transaction(function () use ($studentId, $batchId, $targetLevel, $priceMinor, $mode, $installments, $schedule, $admissionMinor) {
-            $batch = Batch::with('course')->findOrFail($batchId);
+        return DB::transaction(function () use ($studentId, $batchId, $targetLevel, $priceMinor, $mode, $installments, $schedule, $admissionMinor, $startLevel) {
+            User::whereKey($studentId)->lockForUpdate()->firstOrFail();
+            $batch = $batchId ? Batch::with('course')->findOrFail($batchId) : null;
+            $firstCourse = $batch?->course ?? Course::where('level', $startLevel)->where('is_active', true)->orderBy('id')->first();
+            if (! $firstCourse) {
+                throw ValidationException::withMessages(['plan_start_level' => 'Choose an active starting level.']);
+            }
             if (LevelPlan::where('student_id', $studentId)->where('status', 'active')->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['multi_level' => 'This student already has an active multi-level plan.']);
             }
             $levels = EnrollmentService::LEVELS;
-            $from = array_search($batch->course->level, $levels, true);
+            $from = array_search($firstCourse->level, $levels, true);
             $to = array_search($targetLevel, $levels, true);
             if ($from === false || $to === false || $to <= $from) {
-                throw ValidationException::withMessages(['plan_target_level' => 'Choose a target level after the first batch level ('.$batch->course->level.').']);
+                throw ValidationException::withMessages(['plan_target_level' => 'Choose a target level after the starting level ('.$firstCourse->level.').']);
             }
             $courses = [];
             foreach (array_slice($levels, $from, $to - $from + 1) as $level) {
-                $course = $level === $batch->course->level ? $batch->course
+                $course = $level === $firstCourse->level ? $firstCourse
                     : Course::where('level', $level)->where('is_active', true)->orderBy('id')->first();
                 if (! $course || Money::minor($course->total_fee) <= 0) {
                     throw ValidationException::withMessages(['plan_target_level' => "Create an active {$level} level with a fee first."]);
@@ -66,31 +72,87 @@ class LevelPlanService
                 $left -= $share;
                 $shares[$level] = ['course_id' => $courses[$level]->id, 'normal_fee' => Money::decimal($fee), 'share' => Money::decimal($share)];
             }
-            $plan = LevelPlan::create(['student_id' => $studentId, 'course_name' => $batch->course->name,
-                'from_level' => $batch->course->level, 'to_level' => $targetLevel, 'price' => Money::decimal($priceMinor),
-                'payment_mode' => $mode, 'shares' => $shares, 'status' => 'active', 'created_by' => auth()->id()]);
-            $enrollment = $this->admit($plan, $batch->id, $installments, $schedule, $admissionMinor);
-            if ($mode === 'upfront') {
+            $plan = LevelPlan::create(['student_id' => $studentId, 'course_name' => $firstCourse->name,
+                'from_level' => $firstCourse->level, 'to_level' => $targetLevel, 'price' => Money::decimal($priceMinor),
+                'payment_mode' => $mode, 'shares' => $shares, 'status' => 'active',
+                'pending_admission_fee' => '0.00', 'created_by' => auth()->id()]);
+            if ($batch) {
+                $enrollment = $this->admit($plan, $batch->id, $installments, $schedule, $admissionMinor);
+            } else {
+                $share = Money::minor($plan->shareFor($firstCourse->level));
+                if ($mode === 'per_level' && count($schedule ?? []) < 2) {
+                    throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates.']);
+                }
+                $enrollment = $this->enrollments->createUnassigned($studentId, $firstCourse->id,
+                    $mode === 'upfront' ? Money::minor($firstCourse->total_fee) : Money::minor($firstCourse->total_fee) - $share,
+                    $mode === 'upfront' ? null : $schedule, $admissionMinor);
+                $enrollment->update(['level_plan_id' => $plan->id]);
+            }
+            if ($enrollment && $mode === 'upfront') {
                 EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'plan', 'amount' => $plan->price,
                     'note' => $plan->label, 'created_by' => auth()->id(), 'created_at' => now()]);
             }
             AuditLog::create(['actor_id' => auth()->id(), 'action' => 'level_plan.created', 'subject_type' => 'level_plan',
                 'subject_id' => $plan->id, 'changes' => ['price' => $plan->price, 'payment_mode' => $mode, 'shares' => $shares,
-                    'first_enrollment_id' => $enrollment->id]]);
+                    'admission_fee' => Money::decimal($admissionMinor), 'first_enrollment_id' => $enrollment?->id]]);
+
+            return $enrollment;
+        }, 3);
+    }
+
+    public function prepareBeforeBatch(LevelPlan $plan, ?array $schedule = null): Enrollment
+    {
+        return DB::transaction(function () use ($plan, $schedule) {
+            $plan = LevelPlan::with('enrollments')->lockForUpdate()->findOrFail($plan->id);
+            if ($plan->status !== 'active' || $plan->enrollments->isNotEmpty()) {
+                throw ValidationException::withMessages(['plan' => 'This plan already has an admission or is no longer active.']);
+            }
+            if ($plan->payment_mode === 'per_level' && count($schedule ?? []) < 2) {
+                throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates.']);
+            }
+            $course = Course::where('is_active', true)->findOrFail($plan->shares[$plan->from_level]['course_id']);
+            $upfront = $plan->payment_mode === 'upfront';
+            $enrollment = $this->enrollments->createUnassigned($plan->student_id, $course->id,
+                $upfront ? Money::minor($course->total_fee) : Money::minor($course->total_fee) - Money::minor($plan->shareFor($plan->from_level)),
+                $upfront ? null : $schedule, Money::minor($plan->pending_admission_fee));
+            $enrollment->update(['level_plan_id' => $plan->id]);
+            if ($upfront) {
+                EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'plan', 'amount' => $plan->price,
+                    'note' => $plan->label, 'created_by' => auth()->id(), 'created_at' => now()]);
+            }
+            $plan->update(['pending_admission_fee' => '0.00']);
+            AuditLog::create(['actor_id' => auth()->id(), 'action' => 'level_plan.fees_prepared', 'subject_type' => 'level_plan',
+                'subject_id' => $plan->id, 'changes' => ['enrollment_id' => $enrollment->id]]);
 
             return $enrollment;
         }, 3);
     }
 
     /** Admits the plan's next level after the previous level's batch has completed. */
-    public function admitNext(LevelPlan $plan, int $batchId, int $installments = 1): Enrollment
+    public function admitNext(LevelPlan $plan, int $batchId, int $installments = 1, ?array $schedule = null): Enrollment
     {
-        return DB::transaction(function () use ($plan, $batchId, $installments) {
+        return DB::transaction(function () use ($plan, $batchId, $installments, $schedule) {
             $plan = LevelPlan::with('enrollments.batch.course')->lockForUpdate()->findOrFail($plan->id);
+            $unassigned = $plan->enrollments->first(fn ($row) => $row->batch_id === null && $row->status === 'active');
+            if ($unassigned && $plan->status === 'active') {
+                return $this->enrollments->assignBatch($unassigned, $batchId);
+            }
             if (! $plan->isNextDue()) {
                 throw ValidationException::withMessages(['batch_id' => 'The next level can be added only after the current level batch completes.']);
             }
-            $enrollment = $this->admit($plan, $batchId, $installments);
+            $first = $plan->enrollments->isEmpty();
+            if ($first && $plan->payment_mode === 'per_level' && count($schedule ?? []) < 2) {
+                throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates for the first level.']);
+            }
+            $enrollment = $this->admit($plan, $batchId, $schedule ? count($schedule) : $installments, $schedule,
+                $first ? Money::minor($plan->pending_admission_fee) : 0);
+            if ($first && $plan->payment_mode === 'upfront') {
+                EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'plan', 'amount' => $plan->price,
+                    'note' => $plan->label, 'created_by' => auth()->id(), 'created_at' => now()]);
+            }
+            if ($first) {
+                $plan->update(['pending_admission_fee' => '0.00']);
+            }
             AuditLog::create(['actor_id' => auth()->id(), 'action' => 'level_plan.next_level', 'subject_type' => 'level_plan',
                 'subject_id' => $plan->id, 'changes' => ['enrollment_id' => $enrollment->id, 'level' => $enrollment->batch->course->level]]);
 

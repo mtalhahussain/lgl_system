@@ -23,10 +23,38 @@
     </div>
 </section>
 @endif
+@if($branchSettings)
+<form method="post" action="{{ route('settings.branch') }}" class="card card-body mb-3" aria-labelledby="branch-settings-heading">
+    @csrf @method('PUT')
+    <h2 class="h4" id="branch-settings-heading"><i class="fas fa-code-branch me-2 text-primary" aria-hidden="true"></i>Settings for {{ $branchSettings['branch']->name }}</h2>
+    <p class="form-text mt-0">These apply only to this branch. Leave a value on Default to use the institute setting below.</p>
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label" for="branch_teacher_free_slot_days">Teacher free slots: days ahead</label>
+            <select class="form-select" id="branch_teacher_free_slot_days" name="branch_teacher_free_slot_days">
+                <option value="">Default ({{ \App\Models\Setting::teacherFreeSlotDays() }} {{ \Illuminate\Support\Str::plural('day', \App\Models\Setting::teacherFreeSlotDays()) }})</option>
+                @foreach(range(1, 20) as $days)
+                    <option value="{{ $days }}" @selected((string) old('branch_teacher_free_slot_days', $branchSettings['values']['teacher_free_slot_days'] ?? '') === (string) $days)>{{ $days }} {{ \Illuminate\Support\Str::plural('day', $days) }}</option>
+                @endforeach
+            </select>
+            @error('branch_teacher_free_slot_days')<p class="text-danger mb-0">{{ $message }}</p>@enderror
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="branch_exam_pass_percent">Default exam pass percentage</label>
+            <input class="form-control" id="branch_exam_pass_percent" name="branch_exam_pass_percent" type="number" min="1" max="100" step="0.01" value="{{ old('branch_exam_pass_percent', $branchSettings['values']['exam_pass_percent'] ?? '') }}" placeholder="Default ({{ rtrim(rtrim(number_format($examPassPercent, 2, '.', ''), '0'), '.') }}%)">
+            @error('branch_exam_pass_percent')<p class="text-danger mb-0">{{ $message }}</p>@enderror
+        </div>
+    </div>
+    <p class="form-text">Branch address, phone, email and level fees are on <a href="{{ route('branches.edit', $branchSettings['branch']) }}">Branches</a>; WhatsApp account and reminder schedule on the WhatsApp page; attendance machines on <a href="{{ route('biometric.index') }}">Attendance Machine</a>. Institute name, logos and currency stay the same for all branches.</p>
+    <div><button class="btn btn-primary">Save branch settings</button></div>
+</form>
+@else
+<p class="alert alert-info">Choose a branch in the top bar to set that branch's own teacher slot days and exam pass percentage. Values below are the institute defaults.</p>
+@endif
 <form method="post" enctype="multipart/form-data" action="{{ route('settings.update', request()->query('show') === 'true' ? ['show' => 'true'] : []) }}">
     @csrf @method('PUT')
     <section class="card card-body mb-3" aria-labelledby="teacher-slots-heading">
-        <h2 class="h4" id="teacher-slots-heading">Teacher free slots</h2>
+        <h2 class="h4" id="teacher-slots-heading">Teacher free slots <span class="small text-muted">(institute default)</span></h2>
         <label class="form-label" for="teacher_free_slot_days">Days ahead</label>
         <select class="form-select" id="teacher_free_slot_days" name="teacher_free_slot_days" required aria-describedby="teacher-slots-help">
             @foreach(range(1, 20) as $days)
@@ -57,7 +85,7 @@
         </section>
     @endforeach
     <section class="card card-body mb-3" aria-labelledby="exam-settings-heading">
-        <h2 class="h4" id="exam-settings-heading"><i class="fas fa-clipboard-list me-2 text-primary" aria-hidden="true"></i>Exams</h2>
+        <h2 class="h4" id="exam-settings-heading"><i class="fas fa-clipboard-list me-2 text-primary" aria-hidden="true"></i>Exams <span class="small text-muted">(institute default)</span></h2>
         <label class="form-label" for="exam_pass_percent">Default pass percentage</label>
         <input class="form-control @error('exam_pass_percent') is-invalid @enderror" id="exam_pass_percent" name="exam_pass_percent" type="number" min="1" max="100" step="0.01" value="{{ old('exam_pass_percent', rtrim(rtrim(number_format($examPassPercent, 2, '.', ''), '0'), '.')) }}" required>
         @error('exam_pass_percent')<p class="text-danger mb-0">{{ $message }}</p>@enderror

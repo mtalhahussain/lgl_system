@@ -23,7 +23,7 @@ class AdminController extends Controller
             'Teachers' => User::teachers()->where('is_active', true)->count(), 'Ongoing batches' => Batch::where('status', 'ongoing')->count()];
         $finance = \Illuminate\Support\Facades\Schema::hasTable('payments') ? app(\App\Services\OverviewService::class)->financialTotals() : null;
         $recent = Enrollment::with(['student:id,name,role', 'batch:id,name'])->orderByDesc('id')->limit(10)->get();
-        $teacherFreeSlotDays = \App\Models\Setting::teacherFreeSlotDays();
+        $teacherFreeSlotDays = \App\Models\Setting::teacherFreeSlotDays(app(\App\Support\BranchContext::class)->id());
         $endingSoon = app(\App\Services\TeacherScheduleService::class)->batchesEndingSoon($teacherFreeSlotDays);
 
         return view('dashboards.admin', compact('stats', 'finance', 'recent', 'endingSoon', 'teacherFreeSlotDays'));

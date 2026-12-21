@@ -42,9 +42,21 @@ class BatchExam extends Model
 
     public static function institutePassPercent(): float
     {
-        $value = (float) Setting::get('exam_pass_percent', self::DEFAULT_PASS_PERCENT);
+        return self::passPercentFor(null);
+    }
+
+    /** Default pass percentage of one branch (its override, else the institute value). */
+    public static function passPercentFor(?int $branchId): float
+    {
+        $value = (float) Setting::forBranch('exam_pass_percent', $branchId, self::DEFAULT_PASS_PERCENT);
 
         return $value >= 1 && $value <= 100 ? $value : self::DEFAULT_PASS_PERCENT;
+    }
+
+    /** Default for the current viewer: the Admin's working branch, else the signed-in user's home branch. */
+    public static function currentPassPercent(): float
+    {
+        return self::passPercentFor(app(\App\Support\BranchContext::class)->id() ?? auth()->user()?->branch_id);
     }
 
     public function usesOverallPercent(): bool

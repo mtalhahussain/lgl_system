@@ -18,7 +18,7 @@
             <thead><tr>
                 <x-list.th sort="name" default="-joined">Name</x-list.th>
                 <th scope="col">Phone</th>
-                @if($students)<th scope="col">Attendance machine</th>@endif
+                <th scope="col">Attendance machine</th>
                 <th scope="col">{{ $students ? 'Level / batch' : 'Batches taught' }}</th>
                 @if($students)
                     <th scope="col" class="num">Discount</th><th scope="col" class="num">Outstanding</th>
@@ -33,16 +33,14 @@
                     <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($person->name, 0, 1) }}</span>
                         <div><a class="cell-main" href="{{ route($kind.'.show', $person) }}">{{ $person->name }}</a>@if($students)<span class="cell-sub">{{ $person->student_id }}</span>@endif<span class="cell-sub">{{ $person->email }}</span></div></div></td>
                     <td>{{ $person->phone ?: '—' }}</td>
-                    @if($students)
-                        @php
-                            $machineRows = $person->machineSyncRows->where('employee_no', $person->device_employee_no)->where('action', 'upsert');
-                            $machineNumber = $person->confirmed_machine_number;
-                        @endphp
-                        <td>
-                            @if($machineNumber)<span class="cell-main">ID: {{ $machineNumber }}</span>@endif
-                            <span class="cell-sub">{{ $machineRows->contains('status', 'failed') ? 'Sync failed' : ($machineRows->contains('status', 'pending') ? 'Waiting for machine' : ($machineNumber ? 'Synced' : 'Not confirmed')) }}</span>
-                        </td>
-                    @endif
+                    @php
+                        $machineRows = $person->machineSyncRows->where('employee_no', $person->device_employee_no)->where('action', 'upsert');
+                        $machineNumber = $person->confirmed_machine_number;
+                    @endphp
+                    <td>
+                        @if($machineNumber)<span class="cell-main">ID: {{ $machineNumber }}</span>@endif
+                        <span class="cell-sub">{{ $machineRows->contains('status', 'failed') ? 'Sync failed' : ($machineRows->contains('status', 'pending') ? 'Waiting for machine' : ($machineNumber ? 'Synced' : 'Not confirmed')) }}</span>
+                    </td>
                     @if($students)
                         <td>@forelse($person->enrollments as $admission)
                             @if($canViewAdmissions)<a href="{{ \App\Support\EnrollmentLink::detail($admission) }}#admission-details">@endif
@@ -58,7 +56,7 @@
                     <td><x-list.status :value="$person->is_active ? 'active' : 'inactive'" /></td>
                     <td>{{ $person->created_at?->format('d M Y') }}</td>
                     <td class="text-end">
-                        @if($students && $person->is_active && can_route('biometric.resync-user'))
+                        @if($person->is_active && can_route('biometric.resync-user'))
                             <form class="d-inline" method="post" action="{{ route('biometric.resync-user', $person) }}">
                                 @csrf
                                 <button class="btn btn-icon" type="submit" title="Send to attendance machines" aria-label="Sync {{ $person->name }} to attendance machines"><i class="fas fa-sync-alt" aria-hidden="true"></i></button>
@@ -89,7 +87,7 @@
                     </td>
                 </tr>
             @empty
-                <x-list.empty :colspan="$students ? 9 : 6" />
+                <x-list.empty :colspan="$students ? 9 : 7" />
             @endforelse
             </tbody>
         </table>

@@ -31,7 +31,7 @@ class TeacherController extends Controller
 
     public function index(Request $request)
     {
-        $list = ListQuery::for(User::where('role', 'teacher')->withCount('taughtBatches'), $request)
+        $list = ListQuery::for(User::where('role', 'teacher')->with('machineSyncRows')->withCount('taughtBatches'), $request)
             ->search(['name', 'email', 'phone', 'employee_id'])
             ->filter('status', fn ($query, $status) => $query->where('is_active', $status === 'active'), ['active', 'inactive'])
             ->sorts(['name' => 'name', 'joined' => 'created_at'], '-joined');

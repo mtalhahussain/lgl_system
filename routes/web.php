@@ -329,6 +329,8 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
         ->name('biometric.bridge-config')->middleware('role:admin');
     Route::get('/biometric/bridge-script', [BiometricController::class, 'bridgeScript'])
         ->name('biometric.bridge-script')->middleware('role:admin');
+    Route::post('/biometric/resync-all', [BiometricController::class, 'resyncAll'])
+        ->name('biometric.resync-all')->middleware(['role:admin', 'throttle:6,1']);
     Route::post('/people/{user}/resync-machine', [BiometricController::class, 'resyncUser'])
         ->name('biometric.resync-user')->middleware('role:admin');
 
@@ -395,6 +397,8 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
         ->name('settings.index')->middleware('role:admin');
     Route::put('/settings', [SettingController::class, 'update'])
         ->name('settings.update')->middleware('role:admin');
+    Route::put('/settings/branch', [SettingController::class, 'updateBranch'])
+        ->name('settings.branch')->middleware('role:admin');
 
     // Student Routes (accessible only to students)
     Route::middleware('role:student')->group(function () {

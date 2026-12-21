@@ -158,7 +158,7 @@ class ExamController extends Controller
             ->orderBy('name')->get();
 
         return view('exams.form', ['exam' => null, 'batches' => $batches, 'sectionNames' => BatchExam::SECTIONS,
-            'defaultPercent' => BatchExam::institutePassPercent()]);
+            'defaultPercent' => BatchExam::currentPassPercent()]);
     }
 
     public function store(Request $request)
@@ -206,7 +206,7 @@ class ExamController extends Controller
         $exam->load('sections');
 
         return view('exams.form', ['exam' => $exam, 'batches' => $batches, 'sectionNames' => BatchExam::SECTIONS,
-            'defaultPercent' => BatchExam::institutePassPercent()]);
+            'defaultPercent' => BatchExam::passPercentFor($exam->batch?->branch_id)]);
     }
 
     public function update(Request $request, BatchExam $exam)

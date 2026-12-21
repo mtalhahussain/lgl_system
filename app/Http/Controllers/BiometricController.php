@@ -144,14 +144,37 @@ class BiometricController extends Controller
     public function resync(Request $request, BiometricDevice $device, MachineUserSync $sync)
     {
         abort_unless($device->is_active, 422, 'Activate the machine first.');
-        // Re-send everyone (for a reset or replaced machine): mark existing rows pending, then add any missing.
-        BiometricDeviceUser::where('biometric_device_id', $device->id)->get()->each(function (BiometricDeviceUser $row) {
-            $row->forceFill(['status' => 'pending', 'attempts' => 0, 'last_error' => null, 'version' => $row->version + 1])->save();
-        });
-        $queued = $sync->queueAll($device);
+        $queued = $this->resendAll($device, $sync);
         $this->audit($request, 'biometric_device.resync', $device, ['queued_users' => $queued]);
 
         return redirect()->route('biometric.index')->with('success', "All users queued again for {$device->name}. The bridge PC sends them on its next run.");
+    }
+
+    /** Attendance page button: re-send every active person to every active machine of the working branch (All branches: every machine). */
+    public function resyncAll(Request $request, MachineUserSync $sync)
+    {
+        $devices = BiometricDevice::where('is_active', true)->orderBy('id')->get();
+        if ($devices->isEmpty()) {
+            return back()->with('error', 'No active attendance machine in this branch. Add one on the Attendance Machine page first.');
+        }
+        foreach ($devices as $device) {
+            $this->audit($request, 'biometric_device.resync', $device, ['queued_users' => $this->resendAll($device, $sync), 'all_machines' => true]);
+        }
+
+        return back()->with('success', "All active students, teachers and staff queued again for {$devices->count()} "
+            .\Illuminate\Support\Str::plural('machine', $devices->count()).'. The bridge PC sends them on its next run.');
+    }
+
+    /** Re-send everyone (reset or replaced machine): mark existing rows pending, then add any missing. */
+    private function resendAll(BiometricDevice $device, MachineUserSync $sync): int
+    {
+        return DB::transaction(function () use ($device, $sync) {
+            BiometricDeviceUser::where('biometric_device_id', $device->id)->get()->each(function (BiometricDeviceUser $row) {
+                $row->forceFill(['status' => 'pending', 'attempts' => 0, 'last_error' => null, 'version' => $row->version + 1])->save();
+            });
+
+            return $sync->queueAll($device);
+        });
     }
 
     public function regenerateBridge(Request $request, BiometricDevice $device)

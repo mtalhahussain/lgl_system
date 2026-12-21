@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BranchSetting;
 use App\Models\Setting;
+use App\Support\BranchContext;
 use Illuminate\Http\Request;
 
 class SettingController extends Controller
@@ -27,8 +29,43 @@ class SettingController extends Controller
         ];
 
         $examPassPercent = \App\Models\BatchExam::institutePassPercent();
+        $context = app(BranchContext::class);
+        $branchSettings = $context->id() ? ['branch' => $context->branch(),
+            'values' => BranchSetting::where('branch_id', $context->id())->pluck('value', 'key')->all()] : null;
 
-        return view('admin.settings.index', compact('settingGroups', 'integrations', 'whatsapp', 'examPassPercent'));
+        return view('admin.settings.index', compact('settingGroups', 'integrations', 'whatsapp', 'examPassPercent', 'branchSettings'));
+    }
+
+    /** Working branch's own operational settings; a blank value returns the branch to the institute default. */
+    public function updateBranch(Request $request, BranchContext $context)
+    {
+        $this->authorize('update', Setting::class);
+        $branchId = $context->id();
+        if (! $branchId) {
+            return redirect()->route('settings.index')->with('error', 'Choose a branch in the top bar first.');
+        }
+        $data = $request->validate([
+            'branch_teacher_free_slot_days' => 'nullable|integer|min:1|max:20',
+            'branch_exam_pass_percent' => 'nullable|numeric|min:1|max:100',
+        ]);
+        $values = ['teacher_free_slot_days' => $data['branch_teacher_free_slot_days'] ?? null,
+            'exam_pass_percent' => isset($data['branch_exam_pass_percent'])
+                ? rtrim(rtrim(number_format((float) $data['branch_exam_pass_percent'], 2, '.', ''), '0'), '.') : null];
+        $before = BranchSetting::where('branch_id', $branchId)->pluck('value', 'key')->all();
+        \Illuminate\Support\Facades\DB::transaction(function () use ($values, $branchId) {
+            foreach ($values as $key => $value) {
+                if ($value === null || $value === '') {
+                    BranchSetting::where('branch_id', $branchId)->where('key', $key)->delete();
+                } else {
+                    BranchSetting::updateOrCreate(['branch_id' => $branchId, 'key' => $key], ['value' => (string) $value]);
+                }
+            }
+        });
+        \App\Models\AuditLog::create(['actor_id' => $request->user()->id, 'action' => 'branch.settings_updated', 'subject_type' => 'branch',
+            'subject_id' => $branchId, 'changes' => ['before' => $before, 'after' => BranchSetting::where('branch_id', $branchId)->pluck('value', 'key')->all()],
+            'created_at' => now()]);
+
+        return redirect()->route('settings.index')->with('success', 'Settings saved for '.BranchContext::labelFor($branchId).'.');
     }
 
     public function update(Request $request)

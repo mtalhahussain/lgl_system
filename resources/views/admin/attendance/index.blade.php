@@ -2,6 +2,7 @@
 @section('title', 'Attendance')
 @section('content')
 <x-list.header icon="fa-clipboard-check" title="Attendance" eyebrow="Students" subtitle="Mark past and current sessions; future sessions open on their date">
+    @if(can_route('biometric.resync-all'))<form class="d-inline" method="post" action="{{ route('biometric.resync-all') }}" data-confirm="Send all active students, teachers and staff to the attendance machines again?">@csrf<button class="btn btn-outline-primary"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Sync all users</button></form>@endif
     <a class="btn btn-outline-primary" href="{{ route('attendance.reports') }}"><i class="fas fa-chart-bar me-1" aria-hidden="true"></i>Attendance report</a>
     @if(can_route('attendance.create'))<a class="btn btn-primary" href="{{ route('attendance.create') }}"><i class="fas fa-plus me-1" aria-hidden="true"></i>New session</a>@endif
 </x-list.header>

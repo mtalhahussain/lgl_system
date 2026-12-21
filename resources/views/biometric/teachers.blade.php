@@ -1,7 +1,9 @@
 @extends('layouts.admin')
 @section('title', 'Attendance')
 @section('content')
-<x-list.header icon="fa-clipboard-check" title="Attendance" :eyebrow="$tab === 'team' ? 'Teachers & Staff' : ucfirst($tab)" subtitle="Daily machine punches for the selected dates. No punch does not automatically mean absent; payroll is not affected." />
+<x-list.header icon="fa-clipboard-check" title="Attendance" :eyebrow="$tab === 'team' ? 'Teachers & Staff' : ucfirst($tab)" subtitle="Daily machine punches for the selected dates. No punch does not automatically mean absent; payroll is not affected.">
+    @if(can_route('biometric.resync-all'))<form class="d-inline" method="post" action="{{ route('biometric.resync-all') }}" data-confirm="Send all active students, teachers and staff to the attendance machines again?">@csrf<button class="btn btn-outline-primary"><i class="fas fa-sync-alt me-1" aria-hidden="true"></i>Sync all users</button></form>@endif
+</x-list.header>
 @include('partials.attendance-tabs')
 <div data-page-module="team-attendance" data-refresh-url="{{ request()->fullUrl() }}">
     <p class="small text-muted" data-attendance-status role="status">Updates automatically every 10 seconds.</p>

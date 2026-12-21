@@ -1,0 +1,124 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Biometric\MachineUserSync;
+use App\Models\BatchExam;
+use App\Models\BiometricDevice;
+use App\Models\BiometricDeviceUser;
+use App\Models\Branch;
+use App\Models\BranchSetting;
+use App\Models\Setting;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/** U179: per-branch operational settings and the "Sync all users" / teacher sync buttons. No machine is contacted. */
+class BranchSettingsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private Branch $main;
+
+    private Branch $isb;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        MachineUserSync::forgetReady();
+        $this->admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->main = Branch::sole();
+        $this->isb = Branch::create(['name' => 'Islamabad', 'code' => 'ISB']);
+    }
+
+    private function workIn(Branch|string $branch): void
+    {
+        $this->actingAs($this->admin)->post(route('branch-context.switch'), ['branch' => $branch instanceof Branch ? (string) $branch->id : $branch]);
+    }
+
+    private function person(string $role, Branch $branch): User
+    {
+        $user = User::factory()->create(['role' => $role, 'is_active' => true, 'name' => ucfirst($role).' '.$branch->code]);
+        $user->forceFill(['branch_id' => $branch->id])->save();
+
+        return $user;
+    }
+
+    private function device(Branch $branch): BiometricDevice
+    {
+        $device = new BiometricDevice(['name' => 'Gate '.$branch->code, 'timezone' => 'Asia/Karachi', 'is_active' => true]);
+        $device->branch_id = $branch->id;
+        $device->save();
+
+        return $device;
+    }
+
+    public function test_each_branch_overrides_slot_days_and_pass_percent(): void
+    {
+        $this->workIn($this->isb);
+        $this->get('/settings')->assertOk()->assertSee('Settings for Islamabad')->assertSee('Default (7 days)');
+        $this->put('/settings/branch', ['branch_teacher_free_slot_days' => 25])->assertSessionHasErrors('branch_teacher_free_slot_days');
+        $this->put('/settings/branch', ['branch_teacher_free_slot_days' => 3, 'branch_exam_pass_percent' => '60.50'])
+            ->assertSessionHasNoErrors()->assertRedirect('/settings');
+        $this->assertSame(['exam_pass_percent' => '60.5', 'teacher_free_slot_days' => '3'],
+            BranchSetting::where('branch_id', $this->isb->id)->orderBy('key')->pluck('value', 'key')->all());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'branch.settings_updated', 'subject_id' => $this->isb->id]);
+
+        $this->assertSame([3, 7, 7], [Setting::teacherFreeSlotDays($this->isb->id), Setting::teacherFreeSlotDays($this->main->id), Setting::teacherFreeSlotDays()]);
+        $this->assertSame([60.5, (float) BatchExam::DEFAULT_PASS_PERCENT], [BatchExam::passPercentFor($this->isb->id), BatchExam::passPercentFor($this->main->id)]);
+        $this->followingRedirects()->get(route('dashboard'))->assertOk()->assertSee('next 3 days');
+
+        // The institute default still changes branches that have no own value.
+        $this->put('/settings', ['teacher_free_slot_days' => 10])->assertSessionHasNoErrors();
+        $this->assertSame([3, 10], [Setting::teacherFreeSlotDays($this->isb->id), Setting::teacherFreeSlotDays($this->main->id)]);
+
+        // Blank returns the branch to the default.
+        $this->put('/settings/branch', ['branch_teacher_free_slot_days' => '', 'branch_exam_pass_percent' => ''])->assertSessionHasNoErrors();
+        $this->assertSame(0, BranchSetting::count());
+        $this->assertSame(10, Setting::teacherFreeSlotDays($this->isb->id));
+
+        $this->workIn('all');
+        $this->get('/settings')->assertOk()->assertSee('Choose a branch in the top bar')->assertDontSee('Settings for Islamabad');
+        $this->put('/settings/branch', ['branch_teacher_free_slot_days' => 4])->assertSessionHas('error');
+        $this->assertSame(0, BranchSetting::count());
+    }
+
+    public function test_sync_all_users_queues_the_working_branch_people_to_its_machines(): void
+    {
+        $student = $this->person('student', $this->isb);
+        $teacher = $this->person('teacher', $this->isb);
+        $other = $this->person('student', $this->main);
+        $isbDevice = $this->device($this->isb);
+
+        $this->workIn($this->main);
+        $this->from('/attendance')->post('/biometric/resync-all')->assertRedirect('/attendance')->assertSessionHas('error');
+
+        $this->workIn($this->isb);
+        $this->get('/attendance')->assertOk()->assertSee('Sync all users')->assertSee(route('biometric.resync-all'), false);
+        $this->get(route('biometric.teachers'))->assertOk()->assertSee('Sync all users');
+        $this->from('/attendance')->post('/biometric/resync-all')->assertRedirect('/attendance')->assertSessionHas('success');
+        $queued = BiometricDeviceUser::where('biometric_device_id', $isbDevice->id)->pluck('user_id')->all();
+        $this->assertEqualsCanonicalizing([$student->id, $teacher->id], $queued);
+        $this->assertNotContains($other->id, BiometricDeviceUser::pluck('user_id')->all());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'biometric_device.resync', 'subject_id' => $isbDevice->id]);
+
+        // Synced rows go back to pending on the next full resend.
+        BiometricDeviceUser::query()->update(['status' => 'synced']);
+        $this->post('/biometric/resync-all')->assertSessionHas('success');
+        $this->assertSame(['pending'], BiometricDeviceUser::distinct()->pluck('status')->all());
+
+        $teacherUser = User::factory()->create(['role' => 'teacher', 'is_active' => true]);
+        $this->actingAs($teacherUser)->get('/attendance')->assertOk()->assertDontSee('Sync all users');
+        $this->actingAs($teacherUser)->post('/biometric/resync-all')->assertForbidden();
+    }
+
+    public function test_teacher_list_shows_machine_status_and_sync_like_students(): void
+    {
+        $teacher = $this->person('teacher', $this->isb);
+        $this->workIn($this->isb);
+        $this->get('/teachers')->assertOk()->assertSee('Attendance machine')->assertSee('Not confirmed')
+            ->assertSee(route('biometric.resync-user', $teacher), false);
+    }
+}

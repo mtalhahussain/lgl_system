@@ -28,9 +28,18 @@ class Setting extends Model
         ];
     }
 
-    public static function teacherFreeSlotDays(): int
+    /** Days ahead for the Teacher slots panel: the branch's own value, else the institute default. */
+    public static function teacherFreeSlotDays(?int $branchId = null): int
     {
-        return max(1, min(20, (int) static::get('teacher_free_slot_days', 7)));
+        return max(1, min(20, (int) static::forBranch('teacher_free_slot_days', $branchId, 7)));
+    }
+
+    /** A branch's override of an operational setting (BranchSetting::KEYS), else the institute value. */
+    public static function forBranch(string $key, ?int $branchId, $default = null)
+    {
+        $value = $branchId ? BranchSetting::where('branch_id', $branchId)->where('key', $key)->value('value') : null;
+
+        return $value ?? static::get($key, $default);
     }
 
     // Helper method to get setting value

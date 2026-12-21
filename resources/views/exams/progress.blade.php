@@ -3,7 +3,7 @@
 @section('content')
 @php
     $pct = fn ($value) => $value === null ? null : rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.').'%';
-    $passPercent = \App\Models\BatchExam::institutePassPercent();
+    $passPercent = \App\Models\BatchExam::currentPassPercent();
 @endphp
 <a class="back-link" href="{{ route('exams.index') }}"><i class="fas fa-arrow-left" aria-hidden="true"></i>Back to Exams</a>
 <x-list.header icon="fa-chart-line" title="Exam progress" eyebrow="Academics" subtitle="Each student's overall average and module-wise averages across recorded exams." />

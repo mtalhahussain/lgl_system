@@ -38,7 +38,7 @@
 @endif
 
 @if(! empty($progress))
-    @php $pct = fn ($value) => $value === null ? null : rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.').'%'; $passPercent = \App\Models\BatchExam::institutePassPercent(); @endphp
+    @php $pct = fn ($value) => $value === null ? null : rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.').'%'; $passPercent = \App\Models\BatchExam::currentPassPercent(); @endphp
     <div class="panel-heading mt-3"><h2>My progress</h2></div>
     @foreach($progress as $row)
         <section class="panel mt-2 pad-compact">

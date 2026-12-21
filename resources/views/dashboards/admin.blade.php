@@ -12,6 +12,34 @@
     <div class="panel metric"><div><div class="metric-label">This month collected</div><div class="metric-value metric-value-sm">{{ $finance ? currency_format($finance['This month net collected']) : 'Unavailable' }}</div><div class="metric-note">Net of period reversals</div></div><span class="metric-icon" class="text-teal"><i class="fas fa-wallet" aria-hidden="true"></i></span></div>
 </div>
 @include('dashboards.partials.batches-ending-soon')
+@if($branchSummary)
+<section class="panel tw:mb-6" aria-labelledby="branch-summary-heading">
+    <div class="panel-heading"><h2 id="branch-summary-heading"><i class="fas fa-code-branch me-2 text-primary" aria-hidden="true"></i>Branches at a glance</h2><span class="page-subtitle">Totals above are for all branches together</span></div>
+    <div class="table-responsive"><table class="table mb-0">
+        <thead><tr><th scope="col">Branch</th><th scope="col" class="num">Active students</th><th scope="col" class="num">Teachers</th><th scope="col" class="num">Ongoing batches</th><th scope="col" class="num">Students with dues</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+        @foreach($branchSummary as $row)
+            <tr>
+                <td><strong>{{ $row['branch']->name }}</strong> <span class="text-muted small">{{ $row['branch']->code }}</span>@unless($row['branch']->is_active) <span class="badge text-bg-secondary">Inactive</span>@endunless</td>
+                <td class="num">{{ number_format($row['students']) }}</td>
+                <td class="num">{{ number_format($row['teachers']) }}</td>
+                <td class="num">{{ number_format($row['batches']) }}</td>
+                <td class="num">{{ number_format($row['owing']) }}</td>
+                <td class="text-end">
+                    @if($row['branch']->is_active)
+                        <form method="POST" action="{{ route('branch-context.switch') }}" class="d-inline">
+                            @csrf
+                            <input type="hidden" name="branch" value="{{ $row['branch']->id }}">
+                            <button class="btn btn-outline-primary btn-sm" type="submit" aria-label="Work in {{ $row['branch']->name }}">Open</button>
+                        </form>
+                    @endif
+                </td>
+            </tr>
+        @endforeach
+        </tbody>
+    </table></div>
+</section>
+@endif
 <div class="tw:grid tw:grid-cols-1 tw:gap-5 tw:xl:grid-cols-3 tw:mb-6">
     <section class="panel tw:xl:col-span-2">
         <div class="panel-heading"><h2>Recent admissions</h2><a href="{{ route('students.index') }}" class="link-mini">View all <i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></a></div>

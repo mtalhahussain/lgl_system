@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Biometric\MachineUserSync;
+use App\Models\Batch;
 use App\Models\BatchExam;
 use App\Models\BiometricDevice;
 use App\Models\BiometricDeviceUser;
 use App\Models\Branch;
 use App\Models\BranchSetting;
+use App\Models\Course;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -135,6 +137,30 @@ class BranchSettingsTest extends TestCase
         $this->assertSame([$mainStudent->id], BiometricDeviceUser::where('biometric_device_id', $mainDevice->id)->pluck('user_id')->all());
         // Every synced student got a machine number.
         $this->assertSame(0, User::whereIn('id', [...collect($isbStudents)->pluck('id'), $mainStudent->id])->whereNull('device_employee_no')->count());
+    }
+
+    public function test_all_branches_dashboard_uses_each_branch_slot_days_and_shows_a_branch_summary(): void
+    {
+        BranchSetting::create(['branch_id' => $this->isb->id, 'key' => 'teacher_free_slot_days', 'value' => '3']);
+        $course = Course::create(['name' => 'German A1', 'level' => 'A1', 'total_fee' => 1000, 'teacher_per_student_amount' => 0, 'duration_weeks' => 8]);
+        $batch = function (Branch $branch, string $name, int $endsIn) use ($course) {
+            return Batch::forceCreate(['course_id' => $course->id, 'teacher_id' => $this->person('teacher', $branch)->id, 'name' => $name,
+                'start_date' => today()->subMonth(), 'end_date' => today()->addDays($endsIn), 'status' => 'ongoing', 'max_students' => 10, 'branch_id' => $branch->id]);
+        };
+        $batch($this->main, 'Main ends in 5', 5);
+        $batch($this->isb, 'ISB ends in 2', 2);
+        $batch($this->isb, 'ISB ends in 5', 5);
+
+        $this->workIn('all');
+        $this->followingRedirects()->get(route('dashboard'))->assertOk()
+            ->assertSee('Main ends in 5')->assertSee('ISB ends in 2')->assertDontSee('ISB ends in 5')
+            ->assertSee('Each branch uses its own days')->assertSee('ISB 3')->assertSee($this->main->code.' 7')
+            ->assertSee('Branches at a glance')->assertSee('Islamabad')->assertDontSee('Assign next batch');
+
+        // A specific branch keeps its own days only.
+        $this->workIn($this->isb);
+        $this->followingRedirects()->get(route('dashboard'))->assertOk()->assertSee('ISB ends in 2')
+            ->assertDontSee('Main ends in 5')->assertDontSee('ISB ends in 5')->assertDontSee('Branches at a glance');
     }
 
     public function test_teacher_list_shows_machine_status_and_sync_like_students(): void

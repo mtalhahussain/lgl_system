@@ -22,14 +22,21 @@ class TeacherScheduleService
      *
      * @return Collection<int, array{batch: Batch, teacher: ?User, daysLeft: int, slots: array, nextBatch: ?Batch}>
      */
-    public function batchesEndingSoon(int $days = 7): Collection
+    /**
+     * @param  array<int, int>|null  $daysByBranch  All branches view: each batch uses its own branch's days ($days is the largest)
+     */
+    public function batchesEndingSoon(int $days = 7, ?array $daysByBranch = null): Collection
     {
         $today = Carbon::today();
         $batches = Batch::whereIn('status', ['upcoming', 'ongoing'])
             ->whereDate('end_date', '>=', $today->toDateString())
             ->whereDate('end_date', '<=', $today->copy()->addDays($days)->toDateString())
-            ->with(['teacher:id,name', 'course:id,name,level', 'schedules'])
+            ->with(['teacher:id,name', 'course:id,name,level', 'schedules', 'branch:id,name,code'])
             ->orderBy('end_date')->orderBy('name')->get();
+        if ($daysByBranch !== null) {
+            $batches = $batches->filter(fn (Batch $batch) => $batch->end_date->lte($today->copy()
+                ->addDays($daysByBranch[(int) $batch->branch_id] ?? $days)))->values();
+        }
         $later = Batch::whereIn('teacher_id', $batches->pluck('teacher_id')->filter()->unique())
             ->whereIn('status', ['upcoming', 'ongoing'])->whereDate('start_date', '>=', $today->toDateString())->orderBy('start_date')
             ->get(['id', 'name', 'teacher_id', 'start_date', 'end_date'])->groupBy('teacher_id');

@@ -45,24 +45,40 @@ class StudentExamResult extends Model
     }
 
     /**
-     * True only when every one of the exam's sections has a recorded,
-     * passing mark. A missing section counts as not passed.
+     * Overall outcome under the exam's pass rule; null when the exam is marks-only.
+     * A missing section counts as not passed.
      */
-    public function computeOverallPassed(): bool
+    public function computeOverallPassed(): ?bool
     {
-        $sections = $this->batchExam->sections;
-        if ($sections->isEmpty()) {
+        $exam = $this->batchExam;
+        if ($exam->sections->isEmpty()) {
             return false;
         }
 
-        $marks = $this->sectionMarks->keyBy('exam_section_id');
-        foreach ($sections as $section) {
-            $mark = $marks->get($section->id);
-            if (! $mark || ! $mark->passed) {
-                return false;
-            }
-        }
+        return $exam->passOutcome($this->sectionMarks->pluck('marks_obtained', 'exam_section_id')->all());
+    }
 
-        return true;
+    /** @return array{obtained: float, max: float, percent: float|null} */
+    public function totals(): array
+    {
+        $obtained = $this->sectionMarks->sum(fn ($mark) => (int) round((float) $mark->marks_obtained * 100));
+        $max = $this->batchExam->sections->sum(fn ($section) => (int) round((float) $section->max_marks * 100));
+
+        return ['obtained' => $obtained / 100, 'max' => $max / 100,
+            'percent' => $max > 0 ? round($obtained * 100 / $max, 1) : null];
+    }
+
+    public function outcomeLabel(): string
+    {
+        return match ($this->overall_passed) {
+            true => 'Passed', false => 'Failed', default => 'Marks only',
+        };
+    }
+
+    public function outcomeBadge(): string
+    {
+        return match ($this->overall_passed) {
+            true => 'bg-success', false => 'bg-danger', default => 'bg-secondary',
+        };
     }
 }

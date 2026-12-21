@@ -26,7 +26,9 @@ class SettingController extends Controller
             'biometric' => ['machines' => $machines->count(), 'last_seen' => $machines->max('last_seen_at')],
         ];
 
-        return view('admin.settings.index', compact('settingGroups', 'integrations', 'whatsapp'));
+        $examPassPercent = \App\Models\BatchExam::institutePassPercent();
+
+        return view('admin.settings.index', compact('settingGroups', 'integrations', 'whatsapp', 'examPassPercent'));
     }
 
     public function update(Request $request)
@@ -42,6 +44,7 @@ class SettingController extends Controller
             'currency_code' => 'sometimes|in:PKR,USD,EUR,GBP', 'currency_symbol' => 'sometimes|string|max:10',
             'currency_position' => 'sometimes|in:before,after', 'currency_decimals' => 'sometimes|integer|min:0|max:2',
             'teacher_free_slot_days' => 'sometimes|required|integer|min:1|max:20',
+            'exam_pass_percent' => 'sometimes|required|numeric|min:1|max:100',
             'whatsapp_section' => 'sometimes|accepted', 'whatsapp_enabled' => 'sometimes|boolean',
             'whatsapp_days_before' => 'required_with:whatsapp_section|integer|min:0|max:30',
         ], ['whatsapp_days_before.required_with' => 'Enter how many days before the due date to remind (0 for none).']);
@@ -66,6 +69,11 @@ class SettingController extends Controller
                     Setting::updateOrCreate(['key' => $key], [
                         'value' => (string) $value, 'type' => 'number', 'group' => 'scheduling',
                         'label' => 'Teacher free slots: days ahead', 'is_public' => false,
+                    ]);
+                } elseif ($key === 'exam_pass_percent') {
+                    Setting::updateOrCreate(['key' => $key], [
+                        'value' => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.'), 'type' => 'number',
+                        'group' => 'exams', 'label' => 'Default exam pass percentage', 'is_public' => false,
                     ]);
                 } else {
                     Setting::where('key', $key)->update(['value' => $value]);

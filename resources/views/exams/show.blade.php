@@ -3,13 +3,14 @@
 @section('content')
 <div class="panel-heading d-flex justify-content-between align-items-center">
     <h1><i class="fas fa-clipboard-list me-2 text-primary" aria-hidden="true"></i>{{ $exam->name }}</h1>
-    @if(can_route('exams.edit'))
+    <div class="d-flex flex-wrap gap-2">
+        @if(can_route('exams.progress'))<a class="btn btn-outline-secondary" href="{{ route('exams.progress', ['batch' => $exam->batch_id]) }}"><i class="fas fa-chart-line me-1" aria-hidden="true"></i>Batch progress</a>@endif
         @if(can_route('exams.edit'))<a class="btn btn-outline-secondary" href="{{ route('exams.edit', $exam) }}">Edit exam</a>@endif
-    @endif
+    </div>
 </div>
 
 <section class="panel pad-compact">
-    <div>{{ $exam->batch->name }} &middot; Level {{ $exam->batch->course->level }} &middot; {{ $exam->exam_date->format('d M Y') }} &middot; {{ \App\Models\BatchExam::TYPES[$exam->type] ?? ucfirst($exam->type) }}</div>
+    <div>{{ $exam->batch->name }} &middot; Level {{ $exam->batch->course->level }} &middot; {{ $exam->exam_date->format('d M Y') }} &middot; {{ \App\Models\BatchExam::TYPES[$exam->type] ?? ucfirst($exam->type) }} &middot; Pass rule: {{ $exam->passRuleLabel() }}</div>
 </section>
 
 @if(can_route('exams.materials.file'))
@@ -37,6 +38,7 @@
             @foreach($exam->sections as $section)
                 <th scope="col">{{ $section->name }}<span class="cell-sub">pass {{ rtrim(rtrim($section->passing_marks, '0'), '.') }}/{{ rtrim(rtrim($section->max_marks, '0'), '.') }}</span></th>
             @endforeach
+            <th scope="col">Total</th>
             <th scope="col">Overall</th>
             <th scope="col" class="d-print-none">&nbsp;</th>
         </tr></thead>
@@ -52,9 +54,17 @@
                                aria-label="{{ $student->name }} ({{ $student->student_id }}) – {{ $section->name }} marks" class="w-5-5rem"
                                @class(['is-invalid' => $m && ! $m->passed])></td>
                 @endforeach
+                <td class="text-nowrap">
+                    @if($result)
+                        @php $totals = $result->setRelation('batchExam', $exam)->totals(); @endphp
+                        {{ rtrim(rtrim(number_format($totals['obtained'], 2, '.', ''), '0'), '.') }} / {{ rtrim(rtrim(number_format($totals['max'], 2, '.', ''), '0'), '.') }}<span class="cell-sub">{{ $totals['percent'] }}%</span>
+                    @else
+                        <span class="text-muted">—</span>
+                    @endif
+                </td>
                 <td>
                     @if($result)
-                        <span class="badge {{ $result->overall_passed ? 'bg-success' : 'bg-danger' }}">{{ $result->overall_passed ? 'Passed' : 'Failed' }}</span>
+                        <span class="badge {{ $result->outcomeBadge() }}">{{ $result->outcomeLabel() }}</span>
                     @else
                         <span class="text-muted">—</span>
                     @endif
@@ -71,7 +81,7 @@
                 </td>
             </tr>
         @empty
-            <tr><td colspan="{{ $exam->sections->count() + 3 }}" class="empty-state">No students enrolled in this batch.</td></tr>
+            <tr><td colspan="{{ $exam->sections->count() + 4 }}" class="empty-state">No students enrolled in this batch.</td></tr>
         @endforelse
         </tbody>
     </table></div>

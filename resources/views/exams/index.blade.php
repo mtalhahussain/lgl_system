@@ -3,9 +3,14 @@
 @section('content')
 <div class="panel-heading d-flex justify-content-between align-items-center">
     <h1><i class="fas fa-clipboard-list me-2 text-primary" aria-hidden="true"></i>Exams</h1>
-    @if(can_route('exams.create'))
-        <a class="btn btn-primary" href="{{ route('exams.create') }}"><i class="fas fa-plus me-1" aria-hidden="true"></i>New exam</a>
-    @endif
+    <div class="d-flex flex-wrap gap-2">
+        @if(can_route('exams.progress'))
+            <a class="btn btn-outline-secondary" href="{{ route('exams.progress') }}"><i class="fas fa-chart-line me-1" aria-hidden="true"></i>Progress report</a>
+        @endif
+        @if(can_route('exams.create'))
+            <a class="btn btn-primary" href="{{ route('exams.create') }}"><i class="fas fa-plus me-1" aria-hidden="true"></i>New exam</a>
+        @endif
+    </div>
 </div>
 
 <section class="panel">

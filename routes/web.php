@@ -358,6 +358,8 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
 
     Route::get('/exams', [ExamController::class, 'index'])
         ->name('exams.index')->middleware('role:admin,teacher');
+    Route::get('/exams/progress', [ExamController::class, 'progress'])
+        ->name('exams.progress')->middleware('role:admin,teacher');
     Route::get('/exams/create', [ExamController::class, 'create'])
         ->name('exams.create')->middleware('role:admin,teacher');
     Route::post('/exams', [ExamController::class, 'store'])

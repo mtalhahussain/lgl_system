@@ -8,6 +8,8 @@ use App\Models\StudentExamResult;
 use App\Models\User;
 use App\Services\ExamGradingService;
 use App\Services\ExamMaterialService;
+use App\Services\ExamProgressService;
+use App\Support\ListQuery;
 use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -43,7 +45,7 @@ class ExamController extends Controller
                 ->whereIn('status', ['active', 'completed']))
             ->with(['batch.course:id,name,level', 'sections', 'materials' => fn ($q) => $q->releasedTo($request->user())]);
         $resultsQuery = StudentExamResult::where('student_id', $request->user()->id)
-            ->with(['batchExam.batch.course:id,level', 'sectionMarks.section', 'activeCertificate',
+            ->with(['batchExam.batch.course:id,level', 'batchExam.sections', 'sectionMarks.section', 'activeCertificate',
                 'batchExam.materials' => fn ($q) => $q->releasedTo($request->user())])
             ->orderByDesc('graded_at');
         $kpis = [];
@@ -91,7 +93,50 @@ class ExamController extends Controller
             ['name' => 'status', 'label' => 'Status', 'options' => $statuses],
         ];
 
-        return view('exams.student-results', compact('results', 'scheduledExams', 'kpis', 'filters', 'statuses'));
+        // Progress covers all of the student's own results, independent of the filters above.
+        $progress = app(ExamProgressService::class)->forStudent($request->user());
+
+        return view('exams.student-results', compact('results', 'scheduledExams', 'kpis', 'filters', 'statuses', 'progress'));
+    }
+
+    /** Per-batch progress: each student's overall and per-module averages. */
+    public function progress(Request $request, ExamProgressService $service)
+    {
+        $user = $request->user();
+        $batches = Batch::with('course:id,level')
+            ->when($user->isTeacher(), fn ($query) => $query->where('teacher_id', $user->id))
+            ->orderBy('name')->get(['id', 'name', 'course_id']);
+        $data = $request->validate([
+            'batch' => ['nullable', 'integer', Rule::exists('batches', 'id')],
+            'type' => ['nullable', Rule::in(array_keys(BatchExam::TYPES))],
+            'format' => ['nullable', Rule::in(['csv'])],
+        ]);
+        $batch = null;
+        $report = null;
+        if (! empty($data['batch'])) {
+            $batch = Batch::with('course:id,level')->findOrFail($data['batch']);
+            abort_if($user->isTeacher() && (int) $batch->teacher_id !== (int) $user->id, 403);
+            $report = $service->forBatch($batch, $data['type'] ?? null);
+        }
+
+        if (($data['format'] ?? null) === 'csv') {
+            abort_unless($user->actsAsAdmin() && $report, 403);
+            $number = fn ($value) => $value === null ? '' : rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.');
+            $rows = array_map(fn ($row) => [
+                $row['student']->student_id, $row['student']->name, $row['graded'], $number($row['overall']),
+                ...array_map($number, array_values($row['modules'])),
+                $row['weakest'] ?? '', $row['passed'], $row['failed'], $row['marks_only'],
+            ], $report['rows']);
+
+            return ListQuery::download('exam-progress-'.$batch->id, [
+                'Student ID', 'Student', 'Exams graded', 'Overall average %',
+                ...array_map(fn ($module) => "$module %", BatchExam::SECTIONS),
+                'Weakest module', 'Passed', 'Failed', 'Marks only',
+            ], $rows);
+        }
+
+        return view('exams.progress', ['batches' => $batches, 'batch' => $batch, 'report' => $report,
+            'type' => $data['type'] ?? null]);
     }
 
     public function index(Request $request)
@@ -112,7 +157,8 @@ class ExamController extends Controller
             ->when(auth()->user()->isTeacher(), fn ($query) => $query->where('teacher_id', auth()->id()))
             ->orderBy('name')->get();
 
-        return view('exams.form', ['exam' => null, 'batches' => $batches, 'sectionNames' => BatchExam::SECTIONS]);
+        return view('exams.form', ['exam' => null, 'batches' => $batches, 'sectionNames' => BatchExam::SECTIONS,
+            'defaultPercent' => BatchExam::institutePassPercent()]);
     }
 
     public function store(Request $request)
@@ -126,6 +172,7 @@ class ExamController extends Controller
             $exam = BatchExam::create([
                 'batch_id' => $data['batch_id'], 'name' => $data['name'],
                 'type' => $data['type'], 'exam_date' => $data['exam_date'], 'status' => 'scheduled',
+                'marks_mode' => $data['marks_mode'], 'pass_rule' => $data['pass_rule'], 'pass_percent' => $data['pass_percent'],
             ]);
             foreach ($data['sections'] as $i => $s) {
                 $exam->sections()->create(['name' => $s['name'], 'max_marks' => $s['max_marks'],
@@ -158,7 +205,8 @@ class ExamController extends Controller
         $batches = Batch::with('course:id,name,level')->orderBy('name')->get();
         $exam->load('sections');
 
-        return view('exams.form', ['exam' => $exam, 'batches' => $batches, 'sectionNames' => BatchExam::SECTIONS]);
+        return view('exams.form', ['exam' => $exam, 'batches' => $batches, 'sectionNames' => BatchExam::SECTIONS,
+            'defaultPercent' => BatchExam::institutePassPercent()]);
     }
 
     public function update(Request $request, BatchExam $exam)
@@ -172,8 +220,10 @@ class ExamController extends Controller
                 throw ValidationException::withMessages(['batch_id' => 'An exam with files or results must stay in its original batch.']);
             }
             if ($graded) {
-                if ($data['type'] !== $exam->type || count($data['sections']) !== $exam->sections->count()) {
-                    throw ValidationException::withMessages(['sections' => 'Exam type and skills are locked after grading.']);
+                if ($data['type'] !== $exam->type || count($data['sections']) !== $exam->sections->count()
+                    || $data['marks_mode'] !== $exam->marks_mode || $data['pass_rule'] !== $exam->pass_rule
+                    || ($data['pass_percent'] === null ? null : (float) $data['pass_percent']) !== ($exam->pass_percent === null ? null : (float) $exam->pass_percent)) {
+                    throw ValidationException::withMessages(['sections' => 'Exam type, skills and pass rule are locked after grading.']);
                 }
                 foreach ($data['sections'] as $s) {
                     $section = $exam->sections->firstWhere('name', $s['name']);
@@ -184,7 +234,8 @@ class ExamController extends Controller
                 }
             }
             $exam->update(['batch_id' => $data['batch_id'], 'name' => $data['name'],
-                'type' => $data['type'], 'exam_date' => $data['exam_date']]);
+                'type' => $data['type'], 'exam_date' => $data['exam_date'],
+                'marks_mode' => $data['marks_mode'], 'pass_rule' => $data['pass_rule'], 'pass_percent' => $data['pass_percent']]);
             if (! $graded) {
                 $exam->sections()->whereNotIn('name', array_column($data['sections'], 'name'))->delete();
                 foreach ($data['sections'] as $i => $s) {
@@ -250,6 +301,12 @@ class ExamController extends Controller
 
     private function validateExam(Request $request): array
     {
+        $request->merge([
+            'marks_mode' => $request->input('marks_mode') ?: 'modules',
+            // Older callers without a rule keep the original every-module behaviour.
+            'pass_rule' => $request->input('pass_rule') ?: 'each_module',
+        ]);
+        $total = $request->input('marks_mode') === 'total';
         $data = $request->validate([
             'batch_id' => ['required', Rule::exists('batches', 'id')->where(function ($query) use ($request) {
                 if ($request->user()->isTeacher()) {
@@ -259,11 +316,45 @@ class ExamController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', Rule::in(array_keys(BatchExam::TYPES))],
             'exam_date' => ['required', 'date'],
-            'sections' => ['required', 'array', 'max:4', $request->input('type') === 'final' ? 'size:4' : 'min:1'],
-            'sections.*.name' => ['required', 'distinct', Rule::in(BatchExam::SECTIONS)],
-            'sections.*.max_marks' => ['required', 'numeric', 'min:1', 'max:9999.99'],
-            'sections.*.passing_marks' => ['required', 'numeric', 'min:0', 'max:9999.99'],
+            'marks_mode' => ['required', Rule::in(array_keys(BatchExam::MARKS_MODES))],
+            'pass_rule' => ['required', Rule::in(array_keys(BatchExam::PASS_RULES))],
+            'pass_percent' => [Rule::requiredIf(in_array($request->input('pass_rule'), ['overall', 'both'], true)),
+                'nullable', 'numeric', 'min:1', 'max:100'],
+            ...($total ? [
+                'total_max_marks' => ['required', 'numeric', 'min:1', 'max:9999.99'],
+            ] : [
+                'sections' => ['required', 'array', 'max:4', $request->input('type') === 'final' ? 'size:4' : 'min:1'],
+                'sections.*.name' => ['required', 'distinct', Rule::in(BatchExam::SECTIONS)],
+                'sections.*.max_marks' => ['required', 'numeric', 'min:1', 'max:9999.99'],
+                'sections.*.passing_marks' => ['required', 'numeric', 'min:0', 'max:9999.99'],
+            ]),
+        ], [
+            'pass_percent.required' => 'Enter the overall pass percentage.',
+            'total_max_marks.required' => 'Enter the total marks for this exam.',
         ]);
+
+        if ($data['type'] === 'final' && $total) {
+            throw ValidationException::withMessages(['marks_mode' => 'Final exams are marked per module (all four skills).']);
+        }
+        if ($data['type'] === 'final' && $data['pass_rule'] === 'none') {
+            throw ValidationException::withMessages(['pass_rule' => 'A final exam needs a pass rule.']);
+        }
+        if ($total && ! in_array($data['pass_rule'], ['overall', 'none'], true)) {
+            throw ValidationException::withMessages(['pass_rule' => 'Total-only exams use an overall percentage or no pass/fail.']);
+        }
+        $data['pass_percent'] = in_array($data['pass_rule'], ['overall', 'both'], true)
+            ? round((float) $data['pass_percent'], 2) : null;
+
+        if ($total) {
+            $maxCents = (int) round((float) $data['total_max_marks'] * 100);
+            // Round the threshold up so the stored passing marks agree with the percentage rule.
+            $passCents = $data['pass_percent'] === null ? 0
+                : intdiv($maxCents * (int) round($data['pass_percent'] * 100) + 9999, 10000);
+            $data['sections'] = [['name' => BatchExam::TOTAL_SECTION, 'max_marks' => $maxCents / 100, 'passing_marks' => $passCents / 100]];
+            unset($data['total_max_marks']);
+
+            return $data;
+        }
 
         foreach ($request->input('sections', []) as $i => $s) {
             if (isset($s['max_marks'], $s['passing_marks']) && (float) $s['passing_marks'] > (float) $s['max_marks']) {

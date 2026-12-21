@@ -61,7 +61,7 @@ return [
             'edit' => ['attendance.create', 'attendance.store', 'attendance.mark', 'class-sessions.attendance.store'],
         ]],
         'exams' => ['label' => 'Exams', 'icon' => 'fa-clipboard-list', 'actions' => [
-            'view' => ['exams.index', 'exams.show'],
+            'view' => ['exams.index', 'exams.show', 'exams.progress'],
             'create' => ['exams.create', 'exams.store'],
             'edit' => ['exams.edit', 'exams.update', 'exams.results.store'],
         ]],

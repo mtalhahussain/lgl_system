@@ -42,7 +42,6 @@ class ExamGradingService
         // Validate every section and compute its pass once, rounding to 2dp to
         // avoid float-boundary misclassification on decimal(…,2) values.
         $computed = []; // section_id => [marks, passed]
-        $newOverall = true;
         foreach ($exam->sections as $section) {
             if (! array_key_exists($section->id, $sectionMarks)) {
                 throw ValidationException::withMessages([
@@ -58,16 +57,15 @@ class ExamGradingService
             }
             $passed = $marks >= round((float) $section->passing_marks, 2);
             $computed[$section->id] = [$marks, $passed];
-            if (! $passed) {
-                $newOverall = false;
-            }
         }
+        // The exam's pass rule decides the outcome (null for marks-only quizzes).
+        $newOverall = $exam->passOutcome(array_map(fn ($entry) => $entry[0], $computed));
 
         // Lock the existing result row so the guard's check and the write are atomic.
         $existing = StudentExamResult::where('batch_exam_id', $exam->id)
             ->where('student_id', $studentId)->lockForUpdate()->first();
 
-        if ($existing && $existing->overall_passed && ! $newOverall) {
+        if ($existing && $existing->overall_passed && $newOverall !== true) {
             $liveCert = $existing->certificate()->whereNull('revoked_at')->first();
             if ($liveCert) {
                 throw ValidationException::withMessages([

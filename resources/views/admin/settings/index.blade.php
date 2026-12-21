@@ -56,6 +56,13 @@
             @endforeach
         </section>
     @endforeach
+    <section class="card card-body mb-3" aria-labelledby="exam-settings-heading">
+        <h2 class="h4" id="exam-settings-heading"><i class="fas fa-clipboard-list me-2 text-primary" aria-hidden="true"></i>Exams</h2>
+        <label class="form-label" for="exam_pass_percent">Default pass percentage</label>
+        <input class="form-control @error('exam_pass_percent') is-invalid @enderror" id="exam_pass_percent" name="exam_pass_percent" type="number" min="1" max="100" step="0.01" value="{{ old('exam_pass_percent', rtrim(rtrim(number_format($examPassPercent, 2, '.', ''), '0'), '.')) }}" required>
+        @error('exam_pass_percent')<p class="text-danger mb-0">{{ $message }}</p>@enderror
+        <p class="form-text mb-0">Filled in for new exams. A1/A2 exams default to this overall percentage; B1 and above default to passing every module (Goethe style). Teachers can change it per exam before grading.</p>
+    </section>
     <section class="card card-body mb-3" aria-labelledby="whatsapp-settings-heading">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <h2 class="h4 mb-0" id="whatsapp-settings-heading"><i class="fab fa-whatsapp me-2 text-success" aria-hidden="true"></i>WhatsApp</h2>

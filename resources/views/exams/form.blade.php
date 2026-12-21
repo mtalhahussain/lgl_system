@@ -9,9 +9,15 @@
     $chosen = old('type', $exam?->type ?? 'final') === 'final' ? $sectionNames
         : collect(old('sections', $exam?->sections?->toArray() ?? []))->pluck('name')->all();
     $skills = ['Hören' => 'Listening', 'Lesen' => 'Reading', 'Schreiben' => 'Writing', 'Sprechen' => 'Speaking'];
+    $marksMode = old('marks_mode', $exam?->marks_mode ?? 'modules');
+    $passRule = old('pass_rule', $exam?->pass_rule ?? \App\Models\BatchExam::defaultPassRule($batches->firstWhere('id', (int) old('batch_id'))?->course?->level));
+    $percentValue = fn ($value) => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.');
+    $passPercent = old('pass_percent', $exam?->pass_percent !== null ? $percentValue($exam->pass_percent) : $percentValue($defaultPercent));
+    $totalSection = $exam?->marks_mode === 'total' ? $exam->sections->first() : null;
+    $totalMax = old('total_max_marks', $totalSection ? $percentValue($totalSection->max_marks) : 20);
 @endphp
 <a class="back-link" href="{{ route('exams.index') }}"><i class="fas fa-arrow-left" aria-hidden="true"></i>Back to Exams</a>
-<x-list.header icon="fa-clipboard-list" :title="$exam ? 'Edit exam' : 'New exam'" eyebrow="Academics" subtitle="Choose a batch, set the exam date and define marks for each language skill." />
+<x-list.header icon="fa-clipboard-list" :title="$exam ? 'Edit exam' : 'New exam'" eyebrow="Academics" subtitle="Choose a batch, set the exam date, how marks are entered and how a pass is decided." />
 
 <form class="panel form-panel" method="post" action="{{ $action }}" enctype="multipart/form-data">
     <template data-page-module="exam-form"></template>
@@ -26,7 +32,7 @@
                 <select class="form-select @error('batch_id') is-invalid @enderror" id="batch_id" name="batch_id" required>
                     <option value="">Select a batch</option>
                     @foreach($batches as $b)
-                        <option value="{{ $b->id }}" @selected((int) old('batch_id', $exam->batch_id ?? 0) === $b->id)>{{ $b->name }} ({{ $b->course->level }})</option>
+                        <option value="{{ $b->id }}" data-default-rule="{{ \App\Models\BatchExam::defaultPassRule($b->course->level) }}" @selected((int) old('batch_id', $exam->batch_id ?? 0) === $b->id)>{{ $b->name }} ({{ $b->course->level }})</option>
                     @endforeach
                 </select>
                 @error('batch_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
@@ -56,9 +62,41 @@
             </div>
         </section>
         <section class="form-section" aria-labelledby="exam-sections-heading">
-            <h2 class="form-section-title" id="exam-sections-heading">Section marks</h2>
-            <p class="form-section-note" id="section-marks-help" data-skill-help>Select one or more skills. Final exams require all four.</p>
+            <h2 class="form-section-title" id="exam-sections-heading">Marks and pass rule</h2>
+            <div class="row g-3 mb-3">
+                <div class="col-sm-6">
+                    <label class="form-label required" for="marks_mode">Marks entry</label>
+                    <select class="form-select @error('marks_mode') is-invalid @enderror" id="marks_mode" name="marks_mode" required>
+                        @foreach(\App\Models\BatchExam::MARKS_MODES as $value => $label)
+                            <option value="{{ $value }}" @selected($marksMode === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('marks_mode')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label required" for="pass_rule">Pass rule</label>
+                    <select class="form-select @error('pass_rule') is-invalid @enderror" id="pass_rule" name="pass_rule" required data-rule-chosen="{{ $exam || old('pass_rule') ? '1' : '' }}">
+                        @foreach(\App\Models\BatchExam::PASS_RULES as $value => $label)
+                            <option value="{{ $value }}" @selected($passRule === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('pass_rule')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-sm-6" data-pass-percent>
+                    <label class="form-label required" for="pass_percent">Overall pass %</label>
+                    <input class="form-control @error('pass_percent') is-invalid @enderror" id="pass_percent" name="pass_percent" type="number" min="1" max="100" step="0.01" value="{{ $passPercent }}" required>
+                    @error('pass_percent')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-sm-6" data-total-marks>
+                    <label class="form-label required" for="total_max_marks">Total marks</label>
+                    <input class="form-control @error('total_max_marks') is-invalid @enderror" id="total_max_marks" name="total_max_marks" type="number" min="1" max="9999.99" step="0.01" value="{{ $totalMax }}" required>
+                    @error('total_max_marks')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+            </div>
+            <p class="form-text" data-rule-help>Goethe style: A1/A2 pass on the overall percentage; B1 and above require every module. Use Total only for a quick class quiz.</p>
             @error('sections')<div class="text-danger small" role="alert">{{ $message }}</div>@enderror
+            <div data-module-marks>
+            <p class="form-section-note" id="section-marks-help" data-skill-help>Select one or more skills. Final exams require all four.</p>
             <div class="table-responsive">
                 <table class="table exam-section-table" aria-describedby="section-marks-help">
                     <thead><tr><th scope="col">Language skill</th><th scope="col">Max marks</th><th scope="col">Passing marks</th></tr></thead>
@@ -89,7 +127,8 @@
                     </tbody>
                 </table>
             </div>
-            <div class="exam-pass-note"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>Students must pass every selected skill. Only a passed final exam qualifies for a certificate.</div>
+            </div>
+            <div class="exam-pass-note"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>Only a passed final exam qualifies for a certificate. Type, marks and pass rule lock once results are recorded.</div>
         </section>
     </div>
     @if(can_route('exams.materials.store'))

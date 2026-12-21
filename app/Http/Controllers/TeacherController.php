@@ -181,7 +181,10 @@ class TeacherController extends Controller
         }
         // Inactive branches stay assigned (history); only active ones are edited here.
         $inactiveKept = $teacher->branches()->pluck('branches.id')->diff($active)->all();
-        $teacher->branches()->sync([...$keep, ...$inactiveKept]);
+        $changes = $teacher->branches()->sync([...$keep, ...$inactiveKept]);
+        if ($changes['attached'] || $changes['detached']) {
+            app(\App\Biometric\MachineUserSync::class)->branchesChanged($teacher); // machines follow teaching branches
+        }
     }
 
     public function destroy(User $teacher)

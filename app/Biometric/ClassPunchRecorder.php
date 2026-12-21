@@ -36,6 +36,8 @@ class ClassPunchRecorder
                     $user->role === 'teacher' => ['teacher', null],
                     $user->role === 'staff' => ['staff', null],
                     $user->role !== 'student' => ['ignored', null],
+                    // Machines are branch-specific: a student is marked only by machines of their own branch.
+                    $device->branch_id && (int) $user->branch_id !== (int) $device->branch_id => ['other_branch', null],
                     default => $this->markStudent($user, $time, $device),
                 };
 
@@ -52,6 +54,7 @@ class ClassPunchRecorder
     private function markStudent(User $student, Carbon $time, BiometricDevice $device): array
     {
         $sessions = ClassSession::whereDate('session_date', $time->toDateString())->where('status', '!=', 'cancelled')
+            ->when($device->branch_id, fn ($query) => $query->whereHas('batch', fn ($batch) => $batch->where('branch_id', $device->branch_id)))
             ->whereHas('batch.enrollments', fn ($query) => $query->where('student_id', $student->id))
             ->orderBy('start_time')->lockForUpdate()->get();
         foreach ($sessions as $session) {

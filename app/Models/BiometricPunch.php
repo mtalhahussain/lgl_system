@@ -2,11 +2,20 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 /** Raw machine punch and what the system did with it. Immutable. */
 class BiometricPunch extends Model
 {
+    use ScopedByBranchParent;
+
+    /** A punch belongs to the branch of the machine that recorded it. */
+    protected function branchParent(): array
+    {
+        return ['biometric_device_id', BiometricDevice::class];
+    }
+
     public const RESULTS = [
         'present' => 'Marked present',
         'late' => 'Marked late',
@@ -17,6 +26,7 @@ class BiometricPunch extends Model
         'unknown_code' => 'Unknown employee no.',
         'ignored' => 'Ignored',
         'clock_ahead' => 'Machine clock ahead',
+        'other_branch' => 'Student of another branch',
     ];
 
     public $timestamps = false;

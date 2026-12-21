@@ -92,7 +92,7 @@
     @endphp
     <section class="panel mb-4" id="device-{{ $device->id }}" aria-labelledby="device-title-{{ $device->id }}">
         <div class="panel-heading">
-            <h2 id="device-title-{{ $device->id }}"><i class="fas fa-server me-1 text-muted" aria-hidden="true"></i>{{ $device->name }} @unless($device->is_active)<span class="status-pill tone-muted">Inactive</span>@endunless</h2>
+            <h2 id="device-title-{{ $device->id }}"><i class="fas fa-server me-1 text-muted" aria-hidden="true"></i>{{ $device->name }} @if($device->branch_id)<span class="status-pill tone-muted" title="Branch">{{ \App\Support\BranchContext::labelFor($device->branch_id) }}</span>@endif @unless($device->is_active)<span class="status-pill tone-muted">Inactive</span>@endunless</h2>
             <div class="d-flex align-items-center gap-2">
                 <span class="status-pill {{ $overall[0] }}">{{ $overall[1] }}</span>
                 <x-list.row-menu :label="$device->name">

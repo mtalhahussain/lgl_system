@@ -150,7 +150,10 @@ class PdfDocumentsTest extends TestCase
         $html = view('payroll.slip-pdf', ['payout' => $payout])->render();
 
         $this->assertStringContainsString('data:image/png;base64,', $html);
-        $this->assertStringContainsString('+923001234567', $html);
+        // New slips print the branch contact snapshot; slips issued before branches fall back to institute settings.
+        $this->assertStringContainsString(\App\Models\Branch::sole()->phone, $html);
+        $legacy = $payout->replicate()->setRawAttributes(array_merge($payout->getAttributes(), ['slip_details' => json_encode(array_diff_key($payout->slip_details, ['branch' => 1]))]));
+        $this->assertStringContainsString('+923001234567', view('payroll.slip-pdf', ['payout' => $legacy->setRelations($payout->getRelations())])->render());
         $this->assertStringContainsString('Received by', $html);
         $student = User::factory()->create(['role' => 'student', 'is_active' => true]);
         $cert = $this->certificate($student);

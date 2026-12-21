@@ -20,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => \App\Http\Middleware\RoleMiddleware::class,
         ]);
         $middleware->appendToGroup('web', \App\Http\Middleware\ApplyBranchContext::class);
+        // Resolve the branch before route model binding, so records of other branches are not found.
+        $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\ApplyBranchContext::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Adding branch-owned records while Admin views All branches.

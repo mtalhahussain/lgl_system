@@ -4,11 +4,14 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Biometric\MachineUserSync;
+use App\Models\Scopes\BranchScope;
 use App\Support\BranchContext;
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class User extends Authenticatable
@@ -29,6 +32,8 @@ class User extends Authenticatable
 
     protected static function booted(): void
     {
+        // Admin (specific branch) and Staff see Admins plus the people of their working branch.
+        static::addGlobalScope(new BranchScope);
         // Non-admin accounts belong to a home branch; Admin stays central.
         static::creating(function (User $user) {
             if ($user->role !== 'admin' && Schema::hasTable('branches')) {
@@ -47,6 +52,31 @@ class User extends Authenticatable
     public function branch()
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * People of one branch: Students and Staff by home branch; Teachers by home
+     * branch, assignment (branch_user) or a batch they teach there; Admins always.
+     */
+    public function applyBranchScope(Builder $builder, int $branchId): void
+    {
+        $id = $this->qualifyColumn('id');
+        $role = $this->qualifyColumn('role');
+        $branch = $this->qualifyColumn('branch_id');
+        $builder->where(fn ($q) => $q->where($role, 'admin')
+            ->orWhere(fn ($q) => $q->whereIn($role, ['student', 'staff'])->where($branch, $branchId))
+            ->orWhere(fn ($q) => $q->where($role, 'teacher')->where(fn ($q) => $q->where($branch, $branchId)
+                ->orWhereExists(fn ($s) => $s->selectRaw('1')->from('branch_user')
+                    ->whereColumn('branch_user.user_id', $id)->where('branch_user.branch_id', $branchId))
+                ->orWhereExists(fn ($s) => $s->selectRaw('1')->from('batches')
+                    ->whereColumn('batches.teacher_id', $id)->where('batches.branch_id', $branchId)))));
+    }
+
+    /** Whether this teacher may teach in the branch (home branch or assigned). */
+    public function teachesInBranch(int $branchId): bool
+    {
+        return (int) $this->branch_id === $branchId
+            || DB::table('branch_user')->where('user_id', $this->id)->where('branch_id', $branchId)->exists();
     }
 
     /** Branches a teacher is assigned to teach in. */

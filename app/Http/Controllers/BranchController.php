@@ -16,7 +16,8 @@ class BranchController extends Controller
     {
         $branches = Branch::query()
             ->withCount([
-                'teachers',
+                // Branch management shows every branch, not only the working one.
+                'teachers' => fn ($q) => $q->withoutGlobalScope(\App\Models\Scopes\BranchScope::class),
                 'courseFees',
             ])
             ->orderByDesc('is_active')->orderBy('name')->get();

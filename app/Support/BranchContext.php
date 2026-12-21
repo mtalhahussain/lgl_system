@@ -87,6 +87,12 @@ class BranchContext
         return $this->branchId;
     }
 
+    /** Branch that limits queries: Admin with a specific branch or Staff; never Teachers, Students or All branches. */
+    public function scopeId(): ?int
+    {
+        return $this->isResolved() && $this->user->actsAsAdmin() ? $this->branchId : null;
+    }
+
     public function isAll(): bool
     {
         return $this->isResolved() && $this->branchId === null;

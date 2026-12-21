@@ -10,7 +10,7 @@ class EnrollmentPackage extends Model
 
     protected function inheritedBranchId(): ?int
     {
-        return $this->student_id ? User::whereKey($this->student_id)->value('branch_id') : null;
+        return $this->student_id ? self::branchOf(User::class, $this->student_id) : null;
     }
 
     public $timestamps = false;

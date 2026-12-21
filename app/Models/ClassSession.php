@@ -4,12 +4,20 @@ namespace App\Models;
 
 use App\Services\AttendanceService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 class ClassSession extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['batch_id', Batch::class];
+    }
+
     use HasFactory;
 
     protected $attributes = ['auto_absent_enabled' => false];

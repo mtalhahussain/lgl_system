@@ -85,6 +85,7 @@ class TeacherController extends Controller
             $data['experience_years'] = $data['experience_years'] ?? 0;
             $teacher = User::create($data);
             $teacher->update(['employee_id' => 'TCH'.str_pad((string) $teacher->id, 4, '0', STR_PAD_LEFT)]);
+            $this->syncTeachingBranches($request, $teacher);
         });
 
         return redirect()->route('teachers.index')->with('success', 'Teacher created successfully.');
@@ -149,9 +150,38 @@ class TeacherController extends Controller
             throw ValidationException::withMessages(['is_active' => "Reassign this teacher's active and upcoming batches before deactivating them."]);
         }
         $data['experience_years'] = $data['experience_years'] ?? 0;
-        DB::transaction(fn () => $teacher->fill($data)->save());
+        DB::transaction(function () use ($teacher, $data, $request) {
+            $teacher->fill($data)->save();
+            $this->syncTeachingBranches($request, $teacher);
+        });
 
         return redirect()->route('teachers.show', $teacher)->with('success', 'Teacher updated successfully.');
+    }
+
+    /**
+     * Admin sets the other branches a teacher teaches in; the home branch is always kept.
+     * A branch cannot be removed while the teacher has upcoming or ongoing batches there.
+     */
+    private function syncTeachingBranches(Request $request, User $teacher): void
+    {
+        if (! $request->user()->isAdmin() || ! $request->boolean('teaching_branches_shown')) {
+            return;
+        }
+        $active = \App\Models\Branch::active()->pluck('id')->all();
+        $chosen = $request->validate([
+            'teaching_branches' => ['nullable', 'array'],
+            'teaching_branches.*' => ['integer', Rule::in($active)],
+        ])['teaching_branches'] ?? [];
+        $keep = array_values(array_unique(array_filter([...array_map('intval', $chosen), (int) $teacher->branch_id])));
+        $removed = $teacher->branches()->pluck('branches.id')->diff($keep)->filter(fn ($id) => in_array((int) $id, array_map('intval', $active), true));
+        $busy = Batch::withoutGlobalScope(\App\Models\Scopes\BranchScope::class)->where('teacher_id', $teacher->id)
+            ->whereIn('branch_id', $removed)->whereIn('status', ['upcoming', 'ongoing'])->exists();
+        if ($busy) {
+            throw ValidationException::withMessages(['teaching_branches' => 'This teacher still has upcoming or ongoing batches in a branch you removed. Reassign those batches first.']);
+        }
+        // Inactive branches stay assigned (history); only active ones are edited here.
+        $inactiveKept = $teacher->branches()->pluck('branches.id')->diff($active)->all();
+        $teacher->branches()->sync([...$keep, ...$inactiveKept]);
     }
 
     public function destroy(User $teacher)

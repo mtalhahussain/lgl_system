@@ -12,7 +12,8 @@ class LeadController extends Controller
 
     public function showApplyForm()
     {
-        return view('public.apply.form', ['inquiryAction' => request()->routeIs('inquiry.form') ? request()->fullUrl() : route('apply.store')]);
+        return view('public.apply.form', ['inquiryAction' => request()->routeIs('inquiry.form') ? request()->fullUrl() : route('apply.store'),
+            'branches' => \App\Models\Branch::active()->orderBy('name')->get(['id', 'name'])]);
     }
 
     public function storeApply(Request $request)
@@ -30,17 +31,24 @@ class LeadController extends Controller
             'email' => 'nullable|string|email|max:255',
             'program_interest' => ['required', \Illuminate\Validation\Rule::in(\App\Services\EnrollmentService::LEVELS)],
             'message' => 'nullable|string|max:1000',
-        ], [], ['program_interest' => 'level of interest']);
+            // With several branches the visitor picks one; the lead belongs to it.
+            'branch_id' => [\App\Models\Branch::active()->count() > 1 ? 'required' : 'nullable', 'integer',
+                \Illuminate\Validation\Rule::exists('branches', 'id')->where('is_active', true)],
+        ], [], ['program_interest' => 'level of interest', 'branch_id' => 'branch']);
+        $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : null;
+        unset($data['branch_id']);
 
         try {
-            \Illuminate\Support\Facades\Cache::lock('inquiry:phone:'.hash('sha256', $data['phone']), 10)->block(3, function () use ($data) {
+            \Illuminate\Support\Facades\Cache::lock('inquiry:phone:'.hash('sha256', $data['phone']), 10)->block(3, function () use ($data, $branchId) {
                 // Repeat submissions get the same public response without exposing contact records.
                 if (Lead::where('source', Lead::SOURCE_PUBLIC)->where('phone', $data['phone'])->exists()) {
                     return;
                 }
-                Lead::create(array_merge($data, [
+                $lead = new Lead(array_merge($data, [
                     'source' => Lead::SOURCE_PUBLIC, 'status' => Lead::STATUS_NEW, 'raw_payload' => $data,
                 ]));
+                $lead->branch_id = $branchId; // null: the only/default branch
+                $lead->save();
             });
         } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
             abort(429, 'Please wait a moment before submitting again.');

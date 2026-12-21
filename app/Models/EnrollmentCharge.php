@@ -12,7 +12,7 @@ class EnrollmentCharge extends Model
 
     protected function inheritedBranchId(): ?int
     {
-        return $this->enrollment_id ? Enrollment::whereKey($this->enrollment_id)->value('branch_id') : null;
+        return $this->enrollment_id ? self::branchOf(Enrollment::class, $this->enrollment_id) : null;
     }
 
     public const TYPES = ['admission' => 'Admission fee', 'transfer' => 'Transfer charge', 'plan' => 'Multi-level package'];

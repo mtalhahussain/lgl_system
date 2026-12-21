@@ -61,6 +61,7 @@ class BranchFoundationTest extends TestCase
         $main = Branch::sole();
         $other = Branch::create(['name' => 'Second', 'code' => 'SEC']);
         $teacher = User::factory()->create(['role' => 'teacher']);
+        $teacher->branches()->attach($other); // teaches in both branches
         $kept = $this->batch($teacher, $other);
         $legacy = $this->batch($teacher);
         $lead = Lead::create(['name' => 'Walk-in', 'phone' => '03001234567', 'status' => 'new']);

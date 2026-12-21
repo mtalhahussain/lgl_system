@@ -12,10 +12,28 @@ class Enrollment extends Model
     protected function inheritedBranchId(): ?int
     {
         if ($this->batch_id) {
-            return Batch::whereKey($this->batch_id)->value('branch_id');
+            return self::branchOf(Batch::class, $this->batch_id);
         }
 
-        return $this->student_id ? User::whereKey($this->student_id)->value('branch_id') : null;
+        return $this->student_id ? self::branchOf(User::class, $this->student_id) : null;
+    }
+
+    /** A student studies only in the branch they are registered in; cross-branch transfer is not allowed (owner decision). */
+    protected static function booted(): void
+    {
+        $refuse = fn () => throw \Illuminate\Validation\ValidationException::withMessages(['batch_id' => 'This batch belongs to another branch. A student studies only in their own branch; transfers between branches are not allowed.']);
+        static::creating(function (Enrollment $enrollment) use ($refuse) {
+            $studentBranch = self::branchOf(User::class, $enrollment->student_id);
+            if ($studentBranch && (int) $studentBranch !== (int) $enrollment->branch_id) {
+                $refuse();
+            }
+        });
+        static::updating(function (Enrollment $enrollment) use ($refuse) {
+            if ($enrollment->isDirty('batch_id') && $enrollment->batch_id
+                && (int) self::branchOf(Batch::class, $enrollment->batch_id) !== (int) $enrollment->branch_id) {
+                $refuse();
+            }
+        });
     }
 
     use HasFactory;

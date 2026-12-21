@@ -9,6 +9,22 @@ class Batch extends Model
 {
     use \App\Models\Concerns\BelongsToBranch;
 
+    /** A batch is taught by a teacher of its branch (home branch or assigned to teach there). */
+    protected static function booted(): void
+    {
+        $check = function (Batch $batch) {
+            if (! $batch->teacher_id || ($batch->exists && ! $batch->isDirty('teacher_id'))) {
+                return;
+            }
+            $teacher = User::withoutGlobalScope(\App\Models\Scopes\BranchScope::class)->find($batch->teacher_id);
+            if ($teacher && $teacher->role === 'teacher' && ! $teacher->teachesInBranch((int) $batch->branch_id)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['teacher_id' => 'This teacher is not assigned to this branch. Add the branch to the teacher first.']);
+            }
+        };
+        static::creating($check);
+        static::updating($check);
+    }
+
     use HasFactory;
 
     public function teacherPayments()

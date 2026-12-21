@@ -30,12 +30,13 @@ class OverviewService
         $scheduled = Money::minor((string) FeeInstallment::sum('amount'));
         $levelPosted = Money::minor((string) Payment::posted()->whereNull('enrollment_charge_id')->sum('amount'));
         $month = Money::minor((string) Payment::whereBetween('paid_at', [today()->startOfMonth(), now()])->sum('amount'));
-        $reversed = PaymentReversal::with('payment')->whereBetween('created_at', [today()->startOfMonth(), now()])->get()
+        $reversed = PaymentReversal::whereHas('payment')->with('payment')->whereBetween('created_at', [today()->startOfMonth(), now()])->get()
             ->sum(fn ($row) => Money::minor($row->payment->amount));
         $allocations = \App\Models\PaymentAllocation::query()->selectRaw('fee_installment_id, SUM(payment_allocations.amount) AS paid')
             ->whereHas('payment', fn ($query) => $query->posted())->groupBy('fee_installment_id');
         $overdueAmount = \Illuminate\Support\Facades\DB::table('fee_installments')
             ->leftJoinSub($allocations, 'allocated', 'allocated.fee_installment_id', '=', 'fee_installments.id')
+            ->whereIn('fee_installments.id', FeeInstallment::query()->select('fee_installments.id')) // working branch only
             ->where('due_date', '<', today()->toDateString())
             ->selectRaw('ROUND(COALESCE(SUM(CASE WHEN fee_installments.amount > COALESCE(allocated.paid, 0)
                 THEN fee_installments.amount - COALESCE(allocated.paid, 0) ELSE 0 END), 0), 2) AS outstanding')->value('outstanding');

@@ -4,10 +4,18 @@ namespace App\Models;
 
 use App\Services\AttendanceService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 class Attendance extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['class_session_id', ClassSession::class];
+    }
+
     use HasFactory;
 
     protected $fillable = [

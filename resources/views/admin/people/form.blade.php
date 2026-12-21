@@ -94,6 +94,29 @@
                 </div>
             </div>
         </div>
+        @php
+            $branchContext = app(\App\Support\BranchContext::class);
+            $homeBranchId = $person?->branch_id ?? $branchContext->id();
+            $otherBranches = $branchContext->activeBranches()->except($homeBranchId);
+        @endphp
+        @if(auth()->user()->isAdmin() && $otherBranches->isNotEmpty())
+            <div class="form-section">
+                <h2 class="form-section-title">Branches</h2>
+                <p class="form-section-note">Home branch: <strong>{{ $homeBranchId ? \App\Support\BranchContext::labelFor($homeBranchId) : 'not set' }}</strong>. Monthly salary belongs to the home branch; per-batch pay belongs to each batch's branch.</p>
+                <input type="hidden" name="teaching_branches_shown" value="1">
+                <fieldset>
+                    <legend class="form-label">Also teaches in</legend>
+                    @php $assigned = array_map('intval', old('teaching_branches', $person?->branches()->pluck('branches.id')->all() ?? [])); @endphp
+                    @foreach($otherBranches as $branch)
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="teaching_branch_{{ $branch->id }}" name="teaching_branches[]" value="{{ $branch->id }}" @checked(in_array($branch->id, $assigned, true))>
+                            <label class="form-check-label" for="teaching_branch_{{ $branch->id }}">{{ $branch->name }} <small class="text-muted">{{ $branch->code }}</small></label>
+                        </div>
+                    @endforeach
+                    @error('teaching_branches')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                </fieldset>
+            </div>
+        @endif
         <div class="form-section">
             <h2 class="form-section-title">Pay</h2>
             <p class="form-section-note">Per-student pay is this teacher's rate × students who completed each assigned batch, paid once when the batch is completed. The same rate applies to all their batches. Changes apply only to dues generated afterwards.</p>

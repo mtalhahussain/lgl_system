@@ -10,7 +10,7 @@ class TeacherPayout extends Model
 
     protected function inheritedBranchId(): ?int
     {
-        return $this->teacher_due_id ? TeacherDue::whereKey($this->teacher_due_id)->value('branch_id') : null;
+        return $this->teacher_due_id ? self::branchOf(TeacherDue::class, $this->teacher_due_id) : null;
     }
 
     public $timestamps = false;

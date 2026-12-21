@@ -2,10 +2,18 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 class BatchExam extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['batch_id', Batch::class];
+    }
+
     public const TYPES = ['final' => 'Final', 'quiz' => 'Quiz', 'class_test' => 'Class Test', 'mid' => 'Midterm', 'retake' => 'Retake', 'other' => 'Other'];
 
     /** How marks are entered: per Goethe module or as one total. */

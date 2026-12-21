@@ -54,6 +54,18 @@
                 </select>
             </div>
 
+            @if($branches->count() > 1)
+            <div class="mb-3">
+                <label class="form-label" for="branch_id">Branch <span class="req">*</span></label>
+                <select class="form-select" id="branch_id" name="branch_id" required>
+                    <option value="">Select a branch</option>
+                    @foreach($branches as $branch)
+                        <option value="{{ $branch->id }}" @selected((string) old('branch_id') === (string) $branch->id)>{{ $branch->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            @endif
+
             <div class="mb-3">
                 <label class="form-label" for="message">Message (optional)</label>
                 <textarea class="form-control" id="message" name="message" rows="3" maxlength="1000">{{ old('message') }}</textarea>

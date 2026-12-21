@@ -28,7 +28,10 @@ class PayrollService
         $created = 0;
         $skipped = 0;
         $teachers = User::whereIn('role', User::PAID_ROLES)->where('is_active', true)->where('salary_type', 'monthly')
-            ->where('monthly_salary', '>', 0)->orderBy('id')->get(['id', 'name', 'monthly_salary']);
+            ->where('monthly_salary', '>', 0)
+            // A monthly salary belongs to the home branch: a branch run pays only its home teachers and staff.
+            ->when(app(\App\Support\BranchContext::class)->scopeId(), fn ($query, $branchId) => $query->where('branch_id', $branchId))
+            ->orderBy('id')->get(['id', 'name', 'monthly_salary']);
         foreach ($teachers as $teacher) {
             $key = "salary:{$teacher->id}:{$period}";
             if (TeacherDue::where('active_key', $key)->exists()) {

@@ -2,6 +2,7 @@
 
 namespace App\Models\Concerns;
 
+use App\Exceptions\BranchSelectionRequired;
 use App\Models\Branch;
 use App\Models\Scopes\BranchScope;
 use App\Support\BranchContext;
@@ -21,6 +22,10 @@ trait BelongsToBranch
         static::addGlobalScope(new BranchScope);
         static::creating(function ($model) {
             $context = app(BranchContext::class);
+            // All branches is view-only: nothing branch-owned is created there, even with a linked record.
+            if ($context->isAll()) {
+                throw new BranchSelectionRequired;
+            }
             $model->branch_id ??= $model->inheritedBranchId()
                 ?? $context->branchForNewRecord()
                 ?? Branch::defaultId();

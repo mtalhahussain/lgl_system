@@ -3,11 +3,26 @@
 namespace App\Models;
 
 use App\Support\CertificateParagraphs;
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 class StudentCertificate extends Model
 {
+    use ScopedByBranchParent;
+
+    /** A certificate follows its student's branch. */
+    protected function branchParent(): array
+    {
+        return ['student_id', User::class];
+    }
+
+    /** Certificates issued to a person without an account are institute-wide. */
+    protected function branchParentIsOptional(): bool
+    {
+        return true;
+    }
+
     protected $fillable = [
         'student_id', 'student_name', 'relation', 'father_name', 'level',
         'completion_date', 'certificate_number', 'issued_by', 'issued_at',
@@ -65,12 +80,12 @@ class StudentCertificate extends Model
     public static function nextNumber(string $level): string
     {
         $prefix = 'LGL-'.$level.'-'.Carbon::now()->year.'-';
-        $seq = static::where('certificate_number', 'like', $prefix.'%')->count() + 1;
+        $seq = static::withoutGlobalScope(Scopes\BranchScope::class)->where('certificate_number', 'like', $prefix.'%')->count() + 1; // one institute-wide sequence
 
         do {
             $candidate = $prefix.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
             $seq++;
-        } while (static::where('certificate_number', $candidate)->exists());
+        } while (static::withoutGlobalScope(Scopes\BranchScope::class)->where('certificate_number', $candidate)->exists());
 
         return $candidate;
     }

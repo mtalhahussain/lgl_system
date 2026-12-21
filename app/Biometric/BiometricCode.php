@@ -2,6 +2,7 @@
 
 namespace App\Biometric;
 
+use App\Models\Scopes\BranchScope;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 
@@ -21,7 +22,7 @@ class BiometricCode
             return $user->device_employee_no;
         }
         // A machine may have numbered this person since this model was loaded.
-        $stored = User::whereKey($user->id)->value('device_employee_no');
+        $stored = User::withoutGlobalScope(BranchScope::class)->whereKey($user->id)->value('device_employee_no');
         if ($stored !== null && $stored !== '') {
             $user->forceFill(['device_employee_no' => $stored]);
 
@@ -46,7 +47,8 @@ class BiometricCode
 
     private function nextFree(?string $preferred): string
     {
-        $taken = User::whereNotNull('device_employee_no')->pluck('device_employee_no')->flip();
+        // Employee No. is unique across all branches.
+        $taken = User::withoutGlobalScope(BranchScope::class)->whereNotNull('device_employee_no')->pluck('device_employee_no')->flip();
         if ($preferred !== null && (int) $preferred <= self::MAX && ! isset($taken[$preferred])) {
             return $preferred;
         }

@@ -132,7 +132,7 @@ class BranchContextTest extends TestCase
         $this->post(route('branch-context.switch'), ['branch' => (string) $isb->id]);
         $this->from(route('leads.create'))->post(route('leads.store'), $this->lead(['_branch' => 'b'.$this->main->id]))
             ->assertRedirect(route('leads.create'))
-            ->assertSessionHas('error', 'This page was opened for '.$this->main->name.' (MAIN), but you are now working in Islamabad (ISB). Nothing was saved. Reload the page and try again.')
+            ->assertSessionHas('error', 'This page was opened for '.$this->main->name.' (NIPA), but you are now working in Islamabad (ISB). Nothing was saved. Reload the page and try again.')
             ->assertSessionHasInput('name', 'Walk In');
         $this->withHeader(BranchContext::HEADER, 'all')->postJson(route('leads.store'), $this->lead())->assertStatus(409);
         $this->assertSame(0, Lead::count());

@@ -48,7 +48,8 @@ class BranchFoundationTest extends TestCase
     public function test_migration_creates_one_default_branch_and_admin_stays_central(): void
     {
         $main = Branch::sole();
-        $this->assertSame(['MAIN', true], [$main->code, $main->is_active]);
+        $this->assertSame(['NIPA', 'NIPA', true], [$main->name, $main->code, $main->is_active]);
+        $this->assertStringContainsString('Gulshan-e-Iqbal', $main->address);
         $this->assertSame($main->id, Branch::defaultId());
         $this->assertNull($this->admin->fresh()->branch_id);
         $student = User::factory()->create(['role' => 'student']);
@@ -123,7 +124,7 @@ class BranchFoundationTest extends TestCase
 
     public function test_admin_manages_branches_with_audit(): void
     {
-        $this->actingAs($this->admin)->get(route('branches.index'))->assertOk()->assertSee('MAIN');
+        $this->actingAs($this->admin)->get(route('branches.index'))->assertOk()->assertSee('NIPA');
         $this->get(route('branches.create'))->assertOk();
         $this->post(route('branches.store'), ['name' => 'Islamabad', 'code' => 'isb', 'phone' => '+92 51 1234567'])
             ->assertRedirect(route('branches.index'));
@@ -174,6 +175,26 @@ class BranchFoundationTest extends TestCase
             $this->post(route('branches.store'), ['name' => 'X', 'code' => 'XX'])->assertForbidden();
             $this->patch(route('branches.toggle', $main))->assertForbidden();
         }
+        $this->assertSame(1, Branch::count());
+    }
+
+    public function test_branch_seeder_turns_an_automatic_main_branch_into_nipa_and_respects_admin_edits(): void
+    {
+        $first = Branch::sole();
+        DB::table('branches')->where('id', $first->id)->update(['name' => 'Old — Main', 'code' => 'MAIN', 'address' => null]);
+        $lead = Lead::create(['name' => 'Walk-in', 'phone' => '03001234567', 'status' => 'new']);
+        DB::table('leads')->update(['branch_id' => null]);
+
+        $this->seed(\Database\Seeders\BranchSeeder::class);
+        $first->refresh();
+        $this->assertSame(['NIPA', 'NIPA', '+923240229441'], [$first->name, $first->code, $first->phone]);
+        $this->assertSame($first->id, $lead->fresh()->branch_id, 'unowned rows are mapped, nothing duplicated');
+        $this->assertSame(1, Branch::count());
+
+        // Once Admin renames it, the seeder leaves it alone.
+        $first->update(['name' => 'Karachi NIPA', 'code' => 'KHI']);
+        $this->seed(\Database\Seeders\BranchSeeder::class);
+        $this->assertSame(['Karachi NIPA', 'KHI'], [$first->fresh()->name, $first->fresh()->code]);
         $this->assertSame(1, Branch::count());
     }
 }

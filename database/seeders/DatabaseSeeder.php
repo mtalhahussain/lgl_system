@@ -21,6 +21,7 @@ class DatabaseSeeder extends Seeder
         }
         // Seed Settings first
         $this->call(SettingsSeeder::class);
+        $this->call(BranchSeeder::class); // default NIPA branch
         $this->call(RolePermissionSeeder::class);
         $this->call(CourseSeeder::class);
 

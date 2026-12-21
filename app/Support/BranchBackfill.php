@@ -25,12 +25,24 @@ class BranchBackfill
         if ($id) {
             return (int) $id;
         }
-        $name = DB::table('settings')->where('key', 'institute_name')->value('value');
-
-        return (int) DB::table('branches')->insertGetId([
-            'name' => $name ? mb_substr($name.' — Main', 0, 120) : 'Main Branch',
-            'code' => 'MAIN', 'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        // The institute's first branch (config/branches.php: NIPA).
+        return (int) DB::table('branches')->insertGetId(self::defaultAttributes() + [
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
         ]);
+    }
+
+    /** Name, code and contact details of the first branch. */
+    public static function defaultAttributes(): array
+    {
+        $default = (array) config('branches.default', []);
+
+        return [
+            'name' => mb_substr((string) ($default['name'] ?? 'Main Branch'), 0, 120),
+            'code' => strtoupper((string) ($default['code'] ?? 'MAIN')),
+            'address' => $default['address'] ?? null,
+            'phone' => $default['phone'] ?? null,
+            'email' => $default['email'] ?? null,
+        ];
     }
 
     /** @return array<string,int> rows updated per table */

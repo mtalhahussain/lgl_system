@@ -3,7 +3,9 @@
     $currency = $d['currency_code'] ?? 'PKR';
     $logo = \App\Support\PdfImage::instituteLogo();
     $institute = $d['institute_name'] ?? institute_name();
-    $contact = array_filter([setting('institute_address'), setting('institute_phone'), setting('institute_email')]);
+    // Branch contact snapshotted on the slip; older slips fall back to the institute contact.
+    $contact = ! empty($d['branch']) ? array_filter([$d['branch']['name'] ?? null, $d['branch']['address'] ?? null, $d['branch']['phone'] ?? null, $d['branch']['email'] ?? null])
+        : array_filter([setting('institute_address'), setting('institute_phone'), setting('institute_email')]);
     $teacher = ($d['teacher_name'] ?? 'Historical details unavailable').(! empty($d['teacher_reference']) ? ' ('.$d['teacher_reference'].')' : '');
     $rows = array_filter([
         'Paid to' => $teacher,

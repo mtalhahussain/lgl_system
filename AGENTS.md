@@ -25,7 +25,7 @@ Read README.md, docs/PROJECT.md and docs/TASKS.md before changes. Do not rerun d
 
 1. Inspect Git status, scope and docs/TASKS.md. Reserve one task and its files there before editing.
 2. Only one writer uses a shared checkout. Do not spawn agents unless explicitly requested. For authorized concurrent work, use separate worktrees and non-overlapping tasks; database changes still need isolated databases.
-   Owner instruction (20 November 2026): do all work directly on `main`. Do not create new branches.
+   Owner instruction (20 November 2026): do all work directly on `main`. Do not create new branches. Exception (owner, 21 December 2026): Multi-Branch Management work happens on git branch `feature/multi-branch`.
 3. Preserve unrelated edits. Review the diff and run checks appropriate to the change. Review may be read-only; integrate changes serially through one owner.
 4. Record behavior, exact check results, limitations and remaining work in docs/TASKS.md; release the reservation. Claim independent review only when it actually occurred.
 5. Keep these five docs aligned. Do not recreate separate overlapping plans, prompts or guides without a concrete need. If scope lacks approval, complete the planning deliverable and wait.

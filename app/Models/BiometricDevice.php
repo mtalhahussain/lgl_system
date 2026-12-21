@@ -7,6 +7,8 @@ use Illuminate\Support\Str;
 
 class BiometricDevice extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
     protected $fillable = ['name', 'timezone', 'is_active'];
 
     protected $hidden = ['webhook_token', 'bridge_token'];

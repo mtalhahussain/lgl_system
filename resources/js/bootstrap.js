@@ -3,6 +3,12 @@ window.axios = axios;
 
 window.axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 
+// Branch context the page was rendered in; the server refuses writes from a stale tab.
+const branchContext = document.querySelector('meta[name="branch-context"]')?.content;
+if (branchContext) {
+    window.axios.defaults.headers.common['X-Branch-Context'] = branchContext;
+}
+
 /*
  * Laravel Echo + Pusher real-time channel.
  * Only boots when a Pusher key is configured, so the app runs fine without it.

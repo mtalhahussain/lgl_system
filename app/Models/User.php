@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Biometric\MachineUserSync;
+use App\Support\BranchContext;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -28,12 +29,30 @@ class User extends Authenticatable
 
     protected static function booted(): void
     {
+        // Non-admin accounts belong to a home branch; Admin stays central.
+        static::creating(function (User $user) {
+            if ($user->role !== 'admin' && Schema::hasTable('branches')) {
+                $user->branch_id ??= app(BranchContext::class)->branchForNewRecord() ?? Branch::defaultId();
+            }
+        });
         static::created(fn (User $user) => $user->recordAccountAudit('user.created', $user->only(['name', 'email', 'role', 'is_active'])));
         static::updated(fn (User $user) => $user->recordAccountAudit('user.updated',
             array_intersect_key($user->getChanges(), array_flip(['name', 'email', 'role', 'is_active']))));
         // Auto machine employee number and Hikvision user sync for Students and Teachers.
         static::created(fn (User $user) => app(MachineUserSync::class)->userChanged($user, true));
         static::updated(fn (User $user) => app(MachineUserSync::class)->userChanged($user, false));
+    }
+
+    /** Home branch (Student registration, Staff branch, Teacher salary branch); null for Admin. */
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /** Branches a teacher is assigned to teach in. */
+    public function branches()
+    {
+        return $this->belongsToMany(Branch::class)->withTimestamps();
     }
 
     private function recordAccountAudit(string $action, array $fields): void

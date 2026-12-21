@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Batch extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
     use HasFactory;
 
     public function teacherPayments()

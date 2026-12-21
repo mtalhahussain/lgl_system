@@ -6,9 +6,16 @@ use Illuminate\Database\Eloquent\Model;
 
 class EnrollmentPackage extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
+    protected function inheritedBranchId(): ?int
+    {
+        return $this->student_id ? User::whereKey($this->student_id)->value('branch_id') : null;
+    }
+
     public $timestamps = false;
 
-    protected $guarded = ['id'];
+    protected $guarded = ['id', 'branch_id'];
 
     protected function casts(): array
     {

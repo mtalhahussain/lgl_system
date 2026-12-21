@@ -7,9 +7,21 @@ use Illuminate\Database\Eloquent\Model;
 
 class TeacherDue extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
+    protected function inheritedBranchId(): ?int
+    {
+        // Per-batch dues belong to the batch's branch; salary to the teacher's home branch.
+        if ($this->batch_id) {
+            return Batch::whereKey($this->batch_id)->value('branch_id');
+        }
+
+        return $this->teacher_id ? User::whereKey($this->teacher_id)->value('branch_id') : null;
+    }
+
     public $timestamps = false;
 
-    protected $guarded = ['id'];
+    protected $guarded = ['id', 'branch_id'];
 
     protected $hidden = ['batch_calculation'];
 

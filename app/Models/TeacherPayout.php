@@ -6,9 +6,16 @@ use Illuminate\Database\Eloquent\Model;
 
 class TeacherPayout extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
+    protected function inheritedBranchId(): ?int
+    {
+        return $this->teacher_due_id ? TeacherDue::whereKey($this->teacher_due_id)->value('branch_id') : null;
+    }
+
     public $timestamps = false;
 
-    protected $guarded = ['id'];
+    protected $guarded = ['id', 'branch_id'];
 
     protected function casts(): array
     {

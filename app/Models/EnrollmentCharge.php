@@ -8,11 +8,18 @@ use Illuminate\Database\Eloquent\Model;
 /** A one-off charge collected separately from the level fee: the admission fee or a batch transfer charge. */
 class EnrollmentCharge extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
+    protected function inheritedBranchId(): ?int
+    {
+        return $this->enrollment_id ? Enrollment::whereKey($this->enrollment_id)->value('branch_id') : null;
+    }
+
     public const TYPES = ['admission' => 'Admission fee', 'transfer' => 'Transfer charge', 'plan' => 'Multi-level package'];
 
     public $timestamps = false;
 
-    protected $guarded = ['id'];
+    protected $guarded = ['id', 'branch_id'];
 
     protected function casts(): array
     {

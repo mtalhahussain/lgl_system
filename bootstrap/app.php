@@ -19,7 +19,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
         ]);
+        $middleware->appendToGroup('web', \App\Http\Middleware\ApplyBranchContext::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // Adding branch-owned records while Admin views All branches.
+        $exceptions->render(function (\App\Exceptions\BranchSelectionRequired $e, \Illuminate\Http\Request $request) {
+            return $request->expectsJson()
+                ? response()->json(['message' => $e->getMessage()], 409)
+                : back()->withInput($request->except(['_token', 'password', 'password_confirmation']))->with('error', $e->getMessage());
+        });
     })->create();

@@ -331,6 +331,16 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
     Route::post('/people/{user}/resync-machine', [BiometricController::class, 'resyncUser'])
         ->name('biometric.resync-user')->middleware('role:admin');
 
+    // Branch management: Admin only, never grantable to Staff (U170).
+    Route::post('/branch-context', [\App\Http\Controllers\BranchContextController::class, 'switch'])->name('branch-context.switch')->middleware('role:admin');
+    Route::get('/branches', [\App\Http\Controllers\BranchController::class, 'index'])->name('branches.index')->middleware('role:admin');
+    Route::get('/branches/create', [\App\Http\Controllers\BranchController::class, 'create'])->name('branches.create')->middleware('role:admin');
+    Route::post('/branches', [\App\Http\Controllers\BranchController::class, 'store'])->name('branches.store')->middleware('role:admin');
+    Route::get('/branches/{branch}/edit', [\App\Http\Controllers\BranchController::class, 'edit'])->name('branches.edit')->middleware('role:admin');
+    Route::put('/branches/{branch}', [\App\Http\Controllers\BranchController::class, 'update'])->name('branches.update')->middleware('role:admin');
+    Route::patch('/branches/{branch}/active', [\App\Http\Controllers\BranchController::class, 'toggle'])->name('branches.toggle')->middleware('role:admin');
+    Route::delete('/branches/{branch}', [\App\Http\Controllers\BranchController::class, 'destroy'])->name('branches.destroy')->middleware('role:admin');
+
     Route::get('/settings/certificate-paragraphs', [\App\Http\Controllers\CertificateParagraphController::class, 'edit'])
         ->name('settings.certificate-paragraphs.edit')->middleware('role:admin');
     Route::put('/settings/certificate-paragraphs', [\App\Http\Controllers\CertificateParagraphController::class, 'update'])

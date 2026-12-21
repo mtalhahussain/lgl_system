@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@yield('title') - {{ institute_name() }}</title>
+    @php($branchContext = app(\App\Support\BranchContext::class))
+    @if($branchContext->token())<meta name="branch-context" content="{{ $branchContext->token() }}">@endif
 
     <link rel="icon" href="{{ asset('favicon.png') }}" type="image/png">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -31,6 +33,7 @@
             </button>
             <div class="collapse navbar-collapse" id="navbarNav">
                 <div class="navbar-nav ms-auto align-items-center">
+                    @include('partials.branch-switcher')
                     @include('partials.notification-bell')
                     <div class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
@@ -244,6 +247,7 @@
                         @if(auth()->user()->isAdmin())
                         <li class="sidebar-heading">MANAGEMENT</li>
                         <li class="nav-item"><a class="nav-link {{ request()->is('accounts*') ? 'active' : '' }}" href="{{ route('accounts.index') }}"><i class="fas fa-users-cog me-2" aria-hidden="true"></i>Users</a></li>
+                        <li class="nav-item"><a class="nav-link {{ request()->is('branches*') ? 'active' : '' }}" href="{{ route('branches.index') }}"><i class="fas fa-code-branch me-2" aria-hidden="true"></i>Branches</a></li>
                         <!-- Settings -->
                         <li class="nav-item">
                             <a class="nav-link {{ request()->is('settings*', 'whatsapp*', 'biometric') ? 'active' : '' }}" 
@@ -261,6 +265,9 @@
             <main id="mainContent" tabindex="-1" class="col-md-9 ms-sm-auto col-lg-10 px-md-4 content-wrapper">
                 <!-- Flash Messages -->
                 <x-feedback />
+                @if($branchContext->isAll())
+                    <div class="alert alert-info d-flex align-items-baseline mt-3 branch-all-notice" role="status"><i class="fas fa-layer-group me-2" aria-hidden="true"></i><div>You are viewing <strong>all branches</strong>. This view is read-only for new records: select a branch in the top bar to add students, batches, payments or other records.</div></div>
+                @endif
 
                 @if($back = \App\Support\BackLink::for(request()))
                     <a class="back-link d-print-none" href="{{ $back['url'] }}"><i class="fas fa-arrow-left" aria-hidden="true"></i>Back to {{ $back['label'] }}</a>

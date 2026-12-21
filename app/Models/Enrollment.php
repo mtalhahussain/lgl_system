@@ -7,6 +7,17 @@ use Illuminate\Database\Eloquent\Model;
 
 class Enrollment extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
+    protected function inheritedBranchId(): ?int
+    {
+        if ($this->batch_id) {
+            return Batch::whereKey($this->batch_id)->value('branch_id');
+        }
+
+        return $this->student_id ? User::whereKey($this->student_id)->value('branch_id') : null;
+    }
+
     use HasFactory;
 
     protected $fillable = [

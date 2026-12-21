@@ -6,9 +6,16 @@ use Illuminate\Database\Eloquent\Model;
 
 class FeeRefund extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
+    protected function inheritedBranchId(): ?int
+    {
+        return $this->enrollment_id ? Enrollment::whereKey($this->enrollment_id)->value('branch_id') : null;
+    }
+
     public $timestamps = false;
 
-    protected $guarded = ['id'];
+    protected $guarded = ['id', 'branch_id'];
 
     protected function casts(): array
     {

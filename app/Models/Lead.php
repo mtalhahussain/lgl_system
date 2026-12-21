@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Lead extends Model
 {
+    use \App\Models\Concerns\BelongsToBranch;
+
     // Lifecycle statuses.
     public const STATUS_NEW = 'new';
 

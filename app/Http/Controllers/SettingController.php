@@ -32,8 +32,11 @@ class SettingController extends Controller
         $context = app(BranchContext::class);
         $branchSettings = $context->id() ? ['branch' => $context->branch(),
             'values' => BranchSetting::where('branch_id', $context->id())->pluck('value', 'key')->all()] : null;
+        // All branches: read-only overview of every branch's own values (switch to a branch to change them).
+        $branchOverview = $context->id() ? null : \App\Models\Branch::orderBy('name')->get(['id', 'name', 'code', 'is_active'])
+            ->map(fn ($branch) => ['branch' => $branch, 'values' => BranchSetting::where('branch_id', $branch->id)->pluck('value', 'key')->all()]);
 
-        return view('admin.settings.index', compact('settingGroups', 'integrations', 'whatsapp', 'examPassPercent', 'branchSettings'));
+        return view('admin.settings.index', compact('settingGroups', 'integrations', 'whatsapp', 'examPassPercent', 'branchSettings', 'branchOverview'));
     }
 
     /** Working branch's own operational settings; a blank value returns the branch to the institute default. */

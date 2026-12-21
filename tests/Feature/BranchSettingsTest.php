@@ -79,10 +79,14 @@ class BranchSettingsTest extends TestCase
         $this->assertSame(0, BranchSetting::count());
         $this->assertSame(10, Setting::teacherFreeSlotDays($this->isb->id));
 
+        // All branches: overview card lists every branch and its values, read-only.
+        BranchSetting::create(['branch_id' => $this->isb->id, 'key' => 'teacher_free_slot_days', 'value' => '5']);
         $this->workIn('all');
-        $this->get('/settings')->assertOk()->assertSee('Choose a branch in the top bar')->assertDontSee('Settings for Islamabad');
+        $this->get('/settings')->assertOk()->assertSee('Branch settings')->assertSee('Islamabad')->assertSee($this->main->name)
+            ->assertSee('5 days')->assertSee('Default (10)')->assertDontSee('Settings for Islamabad')
+            ->assertDontSee('name="branch_teacher_free_slot_days"', false);
         $this->put('/settings/branch', ['branch_teacher_free_slot_days' => 4])->assertSessionHas('error');
-        $this->assertSame(0, BranchSetting::count());
+        $this->assertSame('5', BranchSetting::sole()->value);
     }
 
     public function test_sync_all_users_queues_the_working_branch_people_to_its_machines(): void
@@ -98,7 +102,8 @@ class BranchSettingsTest extends TestCase
         $this->workIn($this->isb);
         $this->get('/attendance')->assertOk()->assertSee('Sync all users')->assertSee(route('biometric.resync-all'), false);
         $this->get(route('biometric.teachers'))->assertOk()->assertSee('Sync all users');
-        $this->from('/attendance')->post('/biometric/resync-all')->assertRedirect('/attendance')->assertSessionHas('success');
+        $this->from('/attendance')->post('/biometric/resync-all')->assertRedirect('/attendance')
+            ->assertSessionHas('success', 'Queued again: 1 student, 1 teacher, 0 staff members on 1 machine. The bridge PC sends them on its next run.');
         $queued = BiometricDeviceUser::where('biometric_device_id', $isbDevice->id)->pluck('user_id')->all();
         $this->assertEqualsCanonicalizing([$student->id, $teacher->id], $queued);
         $this->assertNotContains($other->id, BiometricDeviceUser::pluck('user_id')->all());
@@ -112,6 +117,24 @@ class BranchSettingsTest extends TestCase
         $teacherUser = User::factory()->create(['role' => 'teacher', 'is_active' => true]);
         $this->actingAs($teacherUser)->get('/attendance')->assertOk()->assertDontSee('Sync all users');
         $this->actingAs($teacherUser)->post('/biometric/resync-all')->assertForbidden();
+    }
+
+    public function test_sync_all_in_all_branches_sends_every_branch_students_to_their_own_machines(): void
+    {
+        $isbStudents = [$this->person('student', $this->isb), $this->person('student', $this->isb)];
+        $mainStudent = $this->person('student', $this->main);
+        $inactive = $this->person('student', $this->main);
+        $inactive->forceFill(['is_active' => false])->save();
+        $isbDevice = $this->device($this->isb);
+        $mainDevice = $this->device($this->main);
+
+        $this->workIn('all');
+        $this->post('/biometric/resync-all')->assertSessionHas('success', 'Queued again: 3 students, 0 teachers, 0 staff members on 2 machines. The bridge PC sends them on its next run.');
+        $this->assertEqualsCanonicalizing(collect($isbStudents)->pluck('id')->all(),
+            BiometricDeviceUser::where('biometric_device_id', $isbDevice->id)->pluck('user_id')->all());
+        $this->assertSame([$mainStudent->id], BiometricDeviceUser::where('biometric_device_id', $mainDevice->id)->pluck('user_id')->all());
+        // Every synced student got a machine number.
+        $this->assertSame(0, User::whereIn('id', [...collect($isbStudents)->pluck('id'), $mainStudent->id])->whereNull('device_employee_no')->count());
     }
 
     public function test_teacher_list_shows_machine_status_and_sync_like_students(): void

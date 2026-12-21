@@ -160,8 +160,14 @@ class BiometricController extends Controller
         foreach ($devices as $device) {
             $this->audit($request, 'biometric_device.resync', $device, ['queued_users' => $this->resendAll($device, $sync), 'all_machines' => true]);
         }
+        // Distinct people now queued on these machines, per role, so Admin sees that students went too.
+        $roles = BiometricDeviceUser::whereIn('biometric_device_id', $devices->pluck('id'))->where('action', 'upsert')->where('status', 'pending')
+            ->join('users', 'users.id', '=', 'biometric_device_users.user_id')
+            ->selectRaw('users.role, COUNT(DISTINCT users.id) AS people')->groupBy('users.role')->pluck('people', 'role');
+        $parts = collect(['student' => 'student', 'teacher' => 'teacher', 'staff' => 'staff member'])
+            ->map(fn ($label, $role) => (int) ($roles[$role] ?? 0).' '.\Illuminate\Support\Str::plural($label, (int) ($roles[$role] ?? 0)))->implode(', ');
 
-        return back()->with('success', "All active students, teachers and staff queued again for {$devices->count()} "
+        return back()->with('success', "Queued again: {$parts} on {$devices->count()} "
             .\Illuminate\Support\Str::plural('machine', $devices->count()).'. The bridge PC sends them on its next run.');
     }
 

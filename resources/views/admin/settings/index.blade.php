@@ -49,7 +49,37 @@
     <div><button class="btn btn-primary">Save branch settings</button></div>
 </form>
 @else
-<p class="alert alert-info">Choose a branch in the top bar to set that branch's own teacher slot days and exam pass percentage. Values below are the institute defaults.</p>
+<section class="card card-body mb-3" aria-labelledby="branch-overview-heading">
+    <h2 class="h4" id="branch-overview-heading"><i class="fas fa-code-branch me-2 text-primary" aria-hidden="true"></i>Branch settings</h2>
+    <p class="form-text mt-0">Each branch's own values; Default means the institute setting below. Switch to a branch to change its values.</p>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead><tr><th scope="col">Branch</th><th scope="col">Teacher free slots</th><th scope="col">Exam pass %</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>
+            @foreach($branchOverview as $item)
+                @php
+                    $days = $item['values']['teacher_free_slot_days'] ?? null;
+                    $percent = $item['values']['exam_pass_percent'] ?? null;
+                @endphp
+                <tr>
+                    <td><span class="cell-main">{{ $item['branch']->name }}</span> <span class="text-muted small">{{ $item['branch']->code }}</span>@unless($item['branch']->is_active) <span class="badge text-bg-secondary">Inactive</span>@endunless</td>
+                    <td>{{ $days ? $days.' '.\Illuminate\Support\Str::plural('day', (int) $days) : 'Default ('.\App\Models\Setting::teacherFreeSlotDays().')' }}</td>
+                    <td>{{ $percent ? $percent.'%' : 'Default ('.rtrim(rtrim(number_format($examPassPercent, 2, '.', ''), '0'), '.').'%)' }}</td>
+                    <td class="text-end">
+                        @if($item['branch']->is_active)
+                            <form method="POST" action="{{ route('branch-context.switch') }}" class="d-inline">
+                                @csrf
+                                <input type="hidden" name="branch" value="{{ $item['branch']->id }}">
+                                <button class="btn btn-outline-primary btn-sm" type="submit" aria-label="Switch to {{ $item['branch']->name }} to edit its settings"><i class="fas fa-pen me-1" aria-hidden="true"></i>Edit</button>
+                            </form>
+                        @endif
+                    </td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    </div>
+</section>
 @endif
 <form method="post" enctype="multipart/form-data" action="{{ route('settings.update', request()->query('show') === 'true' ? ['show' => 'true'] : []) }}">
     @csrf @method('PUT')

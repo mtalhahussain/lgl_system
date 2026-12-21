@@ -2,10 +2,18 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 class PaymentAllocation extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['payment_id', Payment::class];
+    }
+
     public $timestamps = false;
 
     protected $guarded = ['id'];

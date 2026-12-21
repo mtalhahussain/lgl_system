@@ -12,13 +12,13 @@ class FeeCalculatorService
     /**
      * Calculate fee structure for a course enrollment
      */
-    public function calculateFeeStructure($courseId, $discountPercentage = 0, $installments = 1)
+    public function calculateFeeStructure($courseId, $discountPercentage = 0, $installments = 1, ?int $branchId = null)
     {
         if (filter_var($installments, FILTER_VALIDATE_INT) === false || $installments < 1 || $installments > 12) {
             throw new \InvalidArgumentException('Installment count must be between 1 and 12.');
         }
         $course = Course::findOrFail($courseId);
-        $gross = \App\Support\Money::minor($course->total_fee);
+        $gross = \App\Support\Money::minor($course->feeFor($branchId)); // branch override, else default fee
         $percentage = \App\Support\Money::minor((string) $discountPercentage);
         if ($percentage > 10000) {
             throw new \InvalidArgumentException('Discount percentage must be between 0 and 100.');

@@ -20,7 +20,7 @@ class FeeReminderService
 
     /** What each template variable holds, in the order sent to Meta. */
     public const VARIABLES = [1 => 'Student name', 2 => 'Outstanding installment amount', 3 => 'Due date',
-        4 => 'Batch name', 5 => 'Institute name'];
+        4 => 'Batch name', 5 => 'Institute name (with branch when several are active)'];
 
     public function __construct(private WhatsAppService $whatsApp) {}
 
@@ -28,7 +28,18 @@ class FeeReminderService
     public static function bodyParams(string $studentName, string $amount, \DateTimeInterface $dueDate, ?Batch $batch): array
     {
         return [$studentName, currency_format($amount), $dueDate->format('d M Y'),
-            $batch?->name ?: 'Batch', institute_name()];
+            $batch?->name ?: 'Batch', self::sender($batch)];
+    }
+
+    /** Variable 5: the institute, plus the batch's branch when several branches are active (same approved template). */
+    private static function sender(?Batch $batch): string
+    {
+        if (! $batch?->branch_id || \App\Models\Branch::active()->count() < 2) {
+            return institute_name();
+        }
+        $branch = \App\Models\Branch::find($batch->branch_id);
+
+        return $branch ? institute_name().' ('.$branch->name.')' : institute_name();
     }
 
     /** Values the test message uses: the Admin's name and a real running batch when one exists. */

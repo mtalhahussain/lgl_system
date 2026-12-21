@@ -36,7 +36,7 @@
                                     <option value="{{ $enrollment->id }}" 
                                             data-student="{{ $student->name }}"
                                             data-course="{{ $enrollment->batch->course->name }}"
-                                            data-fees="{{ $enrollment->batch->course->total_fee }}"
+                                            data-fees="{{ $enrollment->total_fee }}"
                                             data-student-id="{{ $student->id }}"
                                             data-batch="{{ $enrollment->batch->name }}"
                                             {{ old('enrollment_id') == $enrollment->id ? 'selected' : '' }}>

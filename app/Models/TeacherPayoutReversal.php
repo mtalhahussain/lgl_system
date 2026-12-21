@@ -2,10 +2,18 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 class TeacherPayoutReversal extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['teacher_payout_id', TeacherPayout::class];
+    }
+
     public $timestamps = false;
 
     protected $guarded = ['id'];

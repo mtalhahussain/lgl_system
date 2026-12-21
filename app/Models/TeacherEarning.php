@@ -3,10 +3,18 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 class TeacherEarning extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['batch_id', Batch::class];
+    }
+
     use HasFactory;
 
     protected $fillable = [

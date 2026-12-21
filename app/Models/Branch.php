@@ -21,6 +21,22 @@ class Branch extends Model
         return BranchBackfill::defaultBranchId();
     }
 
+    /** Prefix for new receipt/voucher numbers ("ISB-"); existing numbers are never changed. */
+    public static function receiptPrefix(?int $branchId): string
+    {
+        $code = $branchId ? static::whereKey($branchId)->value('code') : null;
+
+        return $code ? $code.'-' : '';
+    }
+
+    /** Branch contact snapshot stored on new receipts, so later edits do not rewrite issued receipts. */
+    public static function receiptDetails(?int $branchId): ?array
+    {
+        $branch = $branchId ? static::find($branchId) : null;
+
+        return $branch ? $branch->only(['name', 'code', 'address', 'phone', 'email']) : null;
+    }
+
     public function scopeActive($query)
     {
         return $query->where('is_active', true);

@@ -36,7 +36,7 @@
     @endif
     <x-show.document :kind="$charge ? $charge['label'].' Receipt' : 'Fee Payment Receipt'" :number="$payment->receipt_number" :institute="$details['institute_name'] ?? null" :logo="\App\Support\PdfImage::receiptLogo()" :heading-right="true"
         :amount="$payment->amount" amount-label="Paid on this receipt" :currency="$currency" :date="$payment->paid_at?->format('d M Y, h:i A') ?? 'Historical date unavailable'" :reversal="$payment->reversal"
-        :rows="['Received from' => $student, 'Level' => $courseLabel ?: null, 'Batch' => $details['batch_name'] ?? 'Historical details unavailable',
+        :rows="['Branch' => isset($details['branch']['name']) ? collect([$details['branch']['name'], $details['branch']['address'] ?? null, $details['branch']['phone'] ?? null])->filter()->implode(' · ') : null, 'Received from' => $student, 'Level' => $courseLabel ?: null, 'Batch' => $details['batch_name'] ?? 'Historical details unavailable',
             'Method' => ucfirst($payment->method), 'Reference' => $payment->reference]">
         @if($charge)
         <div class="pad-receipt">

@@ -2,10 +2,18 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 class ExamMaterial extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['batch_exam_id', BatchExam::class];
+    }
+
     public const CATEGORIES = [
         'paper' => ['Question paper', 'pdf,doc,docx'],
         'audio' => ['Listening audio', 'mp3,wav'],

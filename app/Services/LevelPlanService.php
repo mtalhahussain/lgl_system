@@ -32,7 +32,7 @@ class LevelPlanService
         }
 
         return DB::transaction(function () use ($studentId, $batchId, $targetLevel, $priceMinor, $mode, $installments, $schedule, $admissionMinor, $startLevel) {
-            User::whereKey($studentId)->lockForUpdate()->firstOrFail();
+            $branchId = User::whereKey($studentId)->lockForUpdate()->firstOrFail()->branch_id; // fees of the student's branch
             $batch = $batchId ? Batch::with('course')->findOrFail($batchId) : null;
             $firstCourse = $batch?->course ?? Course::where('level', $startLevel)->where('is_active', true)->orderBy('id')->first();
             if (! $firstCourse) {
@@ -51,12 +51,12 @@ class LevelPlanService
             foreach (array_slice($levels, $from, $to - $from + 1) as $level) {
                 $course = $level === $firstCourse->level ? $firstCourse
                     : Course::where('level', $level)->where('is_active', true)->orderBy('id')->first();
-                if (! $course || Money::minor($course->total_fee) <= 0) {
+                if (! $course || Money::minor($course->feeFor($branchId)) <= 0) {
                     throw ValidationException::withMessages(['plan_target_level' => "Create an active {$level} level with a fee first."]);
                 }
                 $courses[$level] = $course;
             }
-            $gross = array_map(fn ($course) => Money::minor($course->total_fee), $courses);
+            $gross = array_map(fn ($course) => Money::minor($course->feeFor($branchId)), $courses);
             $grossTotal = array_sum($gross);
             if ($priceMinor <= 0 || $priceMinor > $grossTotal) {
                 throw ValidationException::withMessages(['plan_price' => 'Package price must be positive and at most the normal fees total ('.Money::decimal($grossTotal).').']);
@@ -84,7 +84,7 @@ class LevelPlanService
                     throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates.']);
                 }
                 $enrollment = $this->enrollments->createUnassigned($studentId, $firstCourse->id,
-                    $mode === 'upfront' ? Money::minor($firstCourse->total_fee) : Money::minor($firstCourse->total_fee) - $share,
+                    $mode === 'upfront' ? Money::minor($firstCourse->feeFor($branchId)) : Money::minor($firstCourse->feeFor($branchId)) - $share,
                     $mode === 'upfront' ? null : $schedule, $admissionMinor);
                 $enrollment->update(['level_plan_id' => $plan->id]);
             }
@@ -113,7 +113,7 @@ class LevelPlanService
             $course = Course::where('is_active', true)->findOrFail($plan->shares[$plan->from_level]['course_id']);
             $upfront = $plan->payment_mode === 'upfront';
             $enrollment = $this->enrollments->createUnassigned($plan->student_id, $course->id,
-                $upfront ? Money::minor($course->total_fee) : Money::minor($course->total_fee) - Money::minor($plan->shareFor($plan->from_level)),
+                $upfront ? Money::minor($course->feeFor($plan->branch_id)) : Money::minor($course->feeFor($plan->branch_id)) - Money::minor($plan->shareFor($plan->from_level)),
                 $upfront ? null : $schedule, Money::minor($plan->pending_admission_fee));
             $enrollment->update(['level_plan_id' => $plan->id]);
             if ($upfront) {
@@ -221,9 +221,9 @@ class LevelPlanService
                     $enrollment = $charge->enrollment()->with(['student', 'batch.course'])->first();
                     $feeRefund = FeeRefund::create(['enrollment_id' => $enrollment->id, 'enrollment_charge_id' => $charge->id,
                         'amount' => Money::decimal($refundMinor), 'method' => $refund['method'], 'reason' => $reason,
-                        'refunded_at' => now(), 'refunded_by' => auth()->id(), 'voucher_number' => 'RFD-'.Str::ulid(),
+                        'refunded_at' => now(), 'refunded_by' => auth()->id(), 'voucher_number' => \App\Models\Branch::receiptPrefix($enrollment->branch_id).'RFD-'.Str::ulid(),
                         'submission_key' => $refund['submission_key'], 'payload_hash' => hash('sha256', json_encode([$plan->id, $refundMinor, $refund['method']])),
-                        'created_at' => now(), 'slip_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
+                        'created_at' => now(), 'slip_details' => ['branch' => \App\Models\Branch::receiptDetails($enrollment->branch_id), 'student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
                             'batch_name' => $enrollment->batch->name, 'course_name' => $enrollment->batch->course->name, 'charge_label' => $charge->label,
                             'plan' => $plan->label, 'institute_name' => institute_name(),
                             'currency_code' => Setting::get('currency_code', 'PKR'), 'timezone' => config('app.timezone')]]);
@@ -268,7 +268,7 @@ class LevelPlanService
         if ($level !== $plan->nextLevel()) {
             throw ValidationException::withMessages(['batch_id' => 'Choose a '.$plan->nextLevel().' batch for this plan.']);
         }
-        $gross = Money::minor($batch->course->total_fee);
+        $gross = Money::minor($batch->course->feeFor($batch->branch_id));
         $share = Money::minor($plan->shareFor($level));
         $upfront = $plan->payment_mode === 'upfront';
         if (! $upfront && $share > $gross) {

@@ -2,10 +2,18 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopedByBranchParent;
 use Illuminate\Database\Eloquent\Model;
 
 class StudentExamResult extends Model
 {
+    use ScopedByBranchParent;
+
+    protected function branchParent(): array
+    {
+        return ['batch_exam_id', BatchExam::class];
+    }
+
     protected $fillable = ['batch_exam_id', 'student_id', 'overall_passed', 'graded_by', 'graded_at'];
 
     protected function casts(): array

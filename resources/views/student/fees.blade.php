@@ -98,7 +98,7 @@
                         </div>
                         <div class="col-md-3">
                             <h6 class="text-muted">Total Level Fees</h6>
-                            <p class="mb-0 fw-bold text-primary">{{ currency_format($enrollment->batch->course->total_fee) }}</p>
+                            <p class="mb-0 fw-bold text-primary">{{ currency_format($enrollment->total_fee) }}</p>
                         </div>
                         <div class="col-md-3">
                             <h6 class="text-muted">Payment Status</h6>

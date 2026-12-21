@@ -37,6 +37,23 @@
             </div>
         </div>
     </div>
+    @if($courses->isNotEmpty())
+    <div class="form-section">
+        <h2 class="form-section-title">Level fees</h2>
+        <p class="form-section-note">Leave a fee blank to use the institute default. Changes apply to new admissions only; existing admissions keep their fee.</p>
+        <input type="hidden" name="fees_shown" value="1">
+        <div class="row g-3">
+            @foreach($courses as $course)
+                <div class="col-md-6 col-lg-4">
+                    <label class="form-label" for="fee_{{ $course->id }}">{{ $course->name }} ({{ $course->level }})</label>
+                    <input class="form-control @error('fees.'.$course->id) is-invalid @enderror" id="fee_{{ $course->id }}" name="fees[{{ $course->id }}]" type="number" min="0" step="0.01" max="99999999.99" value="{{ old('fees.'.$course->id, $fees[$course->id] ?? '') }}" placeholder="Default {{ $course->total_fee }}" aria-describedby="fee_help_{{ $course->id }}">
+                    <p class="form-text mb-0" id="fee_help_{{ $course->id }}">Default: {{ currency_format($course->total_fee) }}</p>
+                    @error('fees.'.$course->id)<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
     <div class="form-actions">
         <a class="btn btn-outline-secondary" href="{{ route('branches.index') }}">Cancel</a>
         <button class="btn btn-primary" type="submit">{{ $branch ? 'Save branch' : 'Create branch' }}</button>

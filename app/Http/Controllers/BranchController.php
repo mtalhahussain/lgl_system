@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\Branch;
+use App\Models\BranchCourseFee;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -32,14 +33,17 @@ class BranchController extends Controller
 
     public function create()
     {
-        return view('admin.branches.form', ['branch' => null]);
+        return view('admin.branches.form', ['branch' => null, 'courses' => $this->courses(), 'fees' => []]);
     }
 
     public function store(Request $request)
     {
-        $branch = DB::transaction(function () use ($request) {
-            $branch = Branch::create($this->validated($request));
+        $data = $this->validated($request);
+        $fees = $this->validatedFees($request);
+        $branch = DB::transaction(function () use ($request, $data, $fees) {
+            $branch = Branch::create($data);
             $this->audit($request, 'branch.created', $branch, null, $branch->only($branch->getFillable()));
+            $this->syncFees($request, $branch, $fees);
 
             return $branch;
         });
@@ -49,19 +53,22 @@ class BranchController extends Controller
 
     public function edit(Branch $branch)
     {
-        return view('admin.branches.form', compact('branch'));
+        return view('admin.branches.form', ['branch' => $branch, 'courses' => $this->courses(),
+            'fees' => $branch->courseFees()->pluck('total_fee', 'course_id')->all()]);
     }
 
     public function update(Request $request, Branch $branch)
     {
         $data = $this->validated($request, $branch);
-        DB::transaction(function () use ($request, $branch, $data) {
+        $fees = $this->validatedFees($request);
+        DB::transaction(function () use ($request, $branch, $data, $fees) {
             $branch = Branch::lockForUpdate()->findOrFail($branch->id);
             $before = $branch->only(array_keys($data));
             $branch->update($data);
             if ($changes = $branch->getChanges()) {
                 $this->audit($request, 'branch.updated', $branch, array_intersect_key($before, $changes), array_intersect_key($data, $changes));
             }
+            $this->syncFees($request, $branch, $fees);
         });
 
         return redirect()->route('branches.index')->with('success', 'Branch updated.');
@@ -97,6 +104,44 @@ class BranchController extends Controller
         });
 
         return redirect()->route('branches.index')->with('success', 'Branch deleted.');
+    }
+
+    private function courses()
+    {
+        return \App\Models\Course::where('is_active', true)->orderBy('id')->get(['id', 'name', 'level', 'total_fee']);
+    }
+
+    /** Level fee overrides by course id; blank means the institute default fee. */
+    private function validatedFees(Request $request): ?array
+    {
+        if (! $request->boolean('fees_shown')) {
+            return null;
+        }
+        $ids = $this->courses()->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $fees = array_intersect_key((array) $request->input('fees', []), array_flip($ids));
+        $request->validate(['fees.*' => ['nullable', 'decimal:0,2', 'min:0', 'max:99999999.99']], [], ['fees.*' => 'level fee']);
+
+        return $fees;
+    }
+
+    /** Applies only to admissions created afterwards; existing admissions keep their fee. */
+    private function syncFees(Request $request, Branch $branch, ?array $fees): void
+    {
+        if ($fees === null) {
+            return;
+        }
+        $before = $branch->courseFees()->pluck('total_fee', 'course_id')->map(fn ($fee) => (string) $fee)->all();
+        foreach ($fees as $courseId => $fee) {
+            if ($fee === null || trim((string) $fee) === '') {
+                BranchCourseFee::where('branch_id', $branch->id)->where('course_id', $courseId)->delete();
+            } else {
+                BranchCourseFee::updateOrCreate(['branch_id' => $branch->id, 'course_id' => (int) $courseId], ['total_fee' => \App\Support\Money::decimal(\App\Support\Money::minor((string) $fee))]);
+            }
+        }
+        $after = $branch->courseFees()->pluck('total_fee', 'course_id')->map(fn ($fee) => (string) $fee)->all();
+        if ($before != $after) {
+            $this->audit($request, 'branch.fees_updated', $branch, $before, $after);
+        }
     }
 
     private function validated(Request $request, ?Branch $branch = null): array

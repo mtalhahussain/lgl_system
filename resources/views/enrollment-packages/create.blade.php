@@ -19,8 +19,8 @@
                     <select class="form-select mb-3" id="batch_{{ $level }}" name="batch_ids[]" data-package-batch data-level="{{ $level }}">
                         <option value="">Not in this package</option>
                         @foreach($batches->filter(fn ($batch) => $batch->course->level === $level) as $batch)
-                            <option value="{{ $batch->id }}" data-fee="{{ \App\Support\Money::minor($batch->course->total_fee) }}"
-                                data-meta="{{ $batch->start_date?->format('d M Y') }} – {{ $batch->end_date?->format('d M Y') ?? 'no end date' }} · {{ $batch->teacher?->name }} · {{ $batch->isOnline() ? 'Online' : 'In person' }} · {{ max(0, $batch->max_students - $batch->active_enrollments_count) }} seats left · fee {{ currency_format($batch->course->total_fee) }}"
+                            <option value="{{ $batch->id }}" data-fee="{{ \App\Support\Money::minor($batch->course->feeFor($batch->branch_id)) }}"
+                                data-meta="{{ $batch->start_date?->format('d M Y') }} – {{ $batch->end_date?->format('d M Y') ?? 'no end date' }} · {{ $batch->teacher?->name }} · {{ $batch->isOnline() ? 'Online' : 'In person' }} · {{ max(0, $batch->max_students - $batch->active_enrollments_count) }} seats left · fee {{ currency_format($batch->course->feeFor($batch->branch_id)) }}"
                                 @selected((old('batch_ids')[$index] ?? null) == $batch->id)>{{ $batch->name }}</option>
                         @endforeach
                     </select>

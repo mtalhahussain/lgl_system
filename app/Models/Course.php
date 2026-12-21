@@ -60,6 +60,22 @@ class Course extends Model
         return $query->where('level', $level);
     }
 
+    public function branchFees()
+    {
+        return $this->hasMany(BranchCourseFee::class);
+    }
+
+    /** Level fee charged in a branch: the branch override when set, else the institute default. */
+    public function feeFor(?int $branchId): string
+    {
+        if (! $branchId) {
+            return (string) $this->total_fee;
+        }
+        $override = BranchCourseFee::where('branch_id', $branchId)->where('course_id', $this->id)->value('total_fee');
+
+        return (string) ($override ?? $this->total_fee);
+    }
+
     // Helper methods
     public function getFormattedFeeAttribute()
     {

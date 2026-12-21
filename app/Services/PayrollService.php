@@ -194,8 +194,8 @@ class PayrollService
                 }
                 $payout = TeacherPayout::create(['teacher_due_id' => $due->id, 'amount' => Money::decimal($minor),
                     'method' => $method, 'reference' => $reference, 'paid_at' => now(), 'paid_by' => $actor->id,
-                    'voucher_number' => 'PAY-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
-                    'slip_details' => ['teacher_name' => $due->teacher->name, 'teacher_reference' => $due->teacher->employee_id,
+                    'voucher_number' => \App\Models\Branch::receiptPrefix($due->branch_id).'PAY-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
+                    'slip_details' => ['branch' => \App\Models\Branch::receiptDetails($due->branch_id), 'teacher_name' => $due->teacher->name, 'teacher_reference' => $due->teacher->employee_id,
                         'description' => $due->label(), 'due_amount' => $due->amount,
                         'institute_name' => institute_name(), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
                         'timezone' => config('app.timezone')]]);

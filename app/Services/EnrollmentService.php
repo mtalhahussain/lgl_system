@@ -33,7 +33,8 @@ class EnrollmentService
         return \Illuminate\Support\Facades\DB::transaction(function () use ($studentId, $courseId, $discountMinor, $schedule, $admissionMinor) {
             $student = User::students()->where('is_active', true)->lockForUpdate()->findOrFail($studentId);
             $course = Course::where('is_active', true)->lockForUpdate()->findOrFail($courseId);
-            $gross = \App\Support\Money::minor($course->total_fee);
+            $fee = $course->feeFor($student->branch_id); // level fee of the student's branch
+            $gross = \App\Support\Money::minor($fee);
             if ($discountMinor < 0 || $discountMinor > $gross) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['discount_amount' => 'Discount cannot exceed the level fee.']);
             }
@@ -44,7 +45,7 @@ class EnrollmentService
                 throw \Illuminate\Validation\ValidationException::withMessages(['course_id' => 'An admission is already awaiting a batch for this level.']);
             }
             $enrollment = Enrollment::create(['student_id' => $studentId, 'course_id' => $courseId, 'batch_id' => null,
-                'enrollment_date' => today(), 'status' => 'active', 'total_fee' => $course->total_fee,
+                'enrollment_date' => today(), 'status' => 'active', 'total_fee' => $fee,
                 'discount_amount' => \App\Support\Money::decimal($discountMinor), 'paid_amount' => 0]);
             if ($schedule !== null) {
                 $this->feeCalculator->createCustomInstallments($enrollment->id, $schedule);
@@ -116,7 +117,7 @@ class EnrollmentService
             if (Enrollment::where('batch_id', $batch->id)->where('student_id', $student->id)->exists()) {
                 throw new \InvalidArgumentException('Student already has an enrollment in batch "'.$batch->name.'".');
             }
-            $structure = $this->feeCalculator->calculateFeeStructure($batch->course_id, $discountPercentage, $schedule === null ? $installments : count($schedule));
+            $structure = $this->feeCalculator->calculateFeeStructure($batch->course_id, $discountPercentage, $schedule === null ? $installments : count($schedule), $batch->branch_id);
             if ($discountMinor !== null && ($discountMinor < 0 || $discountMinor > \App\Support\Money::minor($structure['original_fee']))) {
                 throw new \InvalidArgumentException('Discount amount cannot exceed the level fee.');
             }
@@ -195,7 +196,7 @@ class EnrollmentService
                         throw \Illuminate\Validation\ValidationException::withMessages(['batch_ids' => "The {$previous->course->level} batch needs an end date and the {$batch->course->level} batch must start after it ends."]);
                     }
                 }
-                $gross = array_map(fn ($batch) => \App\Support\Money::minor($batch->course->total_fee), $batches);
+                $gross = array_map(fn ($batch) => \App\Support\Money::minor($batch->course->feeFor($batch->branch_id)), $batches);
                 $grossTotal = array_sum($gross);
                 if (min($gross) <= 0) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['batch_ids' => 'Every level needs a positive normal level fee.']);
@@ -228,10 +229,10 @@ class EnrollmentService
                 }
                 $package = \App\Models\EnrollmentPackage::create(['student_id' => $studentId, 'received_by' => $actor->id,
                     'amount' => \App\Support\Money::decimal($total), 'method' => $plan === 'full' ? $method : 'installments', 'reference' => $reference,
-                    'receipt_number' => 'PKG-'.\Illuminate\Support\Str::ulid(), 'submission_key' => $key,
+                    'receipt_number' => \App\Models\Branch::receiptPrefix($student->branch_id).'PKG-'.\Illuminate\Support\Str::ulid(), 'submission_key' => $key,
                     'payload_hash' => $payload, 'created_at' => now(),
                     'receipt_details' => ['student_name' => $student->name, 'student_reference' => $student->student_id,
-                        'institute_name' => institute_name(), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
+                        'institute_name' => institute_name(), 'branch' => \App\Models\Branch::receiptDetails($student->branch_id), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
                         'timezone' => config('app.timezone'), 'plan' => $plan, 'installments' => $installments,
                         'gross_total' => \App\Support\Money::decimal($grossTotal), 'discount_total' => \App\Support\Money::decimal($grossTotal - $total),
                         'modules' => $modules]]);

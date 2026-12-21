@@ -72,7 +72,7 @@ class PaymentService
                 }
                 $payment = Payment::create(['enrollment_id' => $enrollment->id, 'amount' => Money::decimal($minor),
                     'method' => $method, 'reference' => $reference, 'paid_at' => now(), 'received_by' => $actor->id,
-                    'receipt_number' => 'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
+                    'receipt_number' => \App\Models\Branch::receiptPrefix($enrollment->branch_id).'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
                     'receipt_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
                         'batch_name' => $enrollment->batch->name, 'course_name' => $enrollment->batch->course->name,
                         'course_level' => $enrollment->batch->course->level,
@@ -82,7 +82,7 @@ class PaymentService
                             'payable' => Money::decimal($enrollment->payableMinor()),
                             'paid' => Money::decimal(Money::minor($enrollment->net_paid) + $minor),
                             'outstanding' => Money::decimal($balance)],
-                        'institute_name' => institute_name(), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
+                        'institute_name' => institute_name(), 'branch' => \App\Models\Branch::receiptDetails($enrollment->branch_id), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
                         'timezone' => config('app.timezone')]]);
                 $remaining = $minor;
                 foreach ($installments as $installment) {
@@ -150,13 +150,13 @@ class PaymentService
                 }
                 $payment = Payment::create(['enrollment_id' => $enrollment->id, 'enrollment_charge_id' => $charge->id, 'amount' => Money::decimal($minor),
                     'method' => $method, 'reference' => $reference, 'paid_at' => now(), 'received_by' => $actor->id,
-                    'receipt_number' => 'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
+                    'receipt_number' => \App\Models\Branch::receiptPrefix($enrollment->branch_id).'LGL-'.Str::ulid(), 'submission_key' => $key, 'payload_hash' => $payload, 'created_at' => now(),
                     'receipt_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
                         'batch_name' => $enrollment->batch->name, 'course_name' => $enrollment->batch->course->name,
                         'course_level' => $enrollment->batch->course->level,
                         'charge' => ['type' => $charge->type, 'label' => $charge->label, 'amount' => $charge->amount,
                             'paid' => Money::decimal($charge->keptMinor() + $minor), 'outstanding' => Money::decimal($due - $minor)],
-                        'institute_name' => institute_name(), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
+                        'institute_name' => institute_name(), 'branch' => \App\Models\Branch::receiptDetails($enrollment->branch_id), 'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'),
                         'timezone' => config('app.timezone')]]);
                 AuditLog::create(['actor_id' => $actor->id, 'action' => 'payment.posted', 'subject_type' => 'payment',
                     'subject_id' => $payment->id, 'changes' => ['amount' => $payment->amount, 'receipt_number' => $payment->receipt_number,
@@ -357,9 +357,9 @@ class PaymentService
                 $enrollment->loadMissing(['student', 'batch.course']);
                 $feeRefund = FeeRefund::create(['enrollment_id' => $enrollment->id, 'amount' => Money::decimal($refundMinor),
                     'method' => $refund['method'], 'reference' => $refund['reference'] ?? null, 'reason' => trim($reason),
-                    'refunded_at' => now(), 'refunded_by' => $actor->id, 'voucher_number' => 'RFD-'.Str::ulid(),
+                    'refunded_at' => now(), 'refunded_by' => $actor->id, 'voucher_number' => \App\Models\Branch::receiptPrefix($enrollment->branch_id).'RFD-'.Str::ulid(),
                     'submission_key' => $refund['submission_key'], 'payload_hash' => $payload, 'created_at' => now(),
-                    'slip_details' => ['student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
+                    'slip_details' => ['branch' => \App\Models\Branch::receiptDetails($enrollment->branch_id), 'student_name' => $enrollment->student->name, 'student_reference' => $enrollment->student->student_id,
                         'batch_name' => $enrollment->batch->name, 'course_name' => $enrollment->batch->course->name,
                         'discount_percentage' => $enrollment->discount_percentage, 'institute_name' => institute_name(),
                         'currency_code' => \App\Models\Setting::get('currency_code', 'PKR'), 'timezone' => config('app.timezone')]]);

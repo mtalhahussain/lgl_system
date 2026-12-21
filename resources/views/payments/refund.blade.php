@@ -17,7 +17,7 @@
     </div>
     <x-show.document :kind="$refund->enrollment_charge_id ? (($details['charge_label'] ?? 'Charge').' Refund Slip') : 'Fee Refund Slip'" :number="$refund->voucher_number" :institute="$details['institute_name'] ?? null"
         :amount="$refund->amount" :currency="$details['currency_code'] ?? 'PKR'" :date="$refund->refunded_at->format('d M Y, h:i A')"
-        :rows="['Refunded to' => $student, 'Level' => $details['course_name'] ?? null, 'Batch' => $details['batch_name'] ?? null,
+        :rows="['Branch' => isset($details['branch']['name']) ? collect([$details['branch']['name'], $details['branch']['address'] ?? null, $details['branch']['phone'] ?? null])->filter()->implode(' · ') : null, 'Refunded to' => $student, 'Level' => $details['course_name'] ?? null, 'Batch' => $details['batch_name'] ?? null,
             'Plan' => isset($details['plan']) ? 'Multi-level '.$details['plan'].' (cancelled)' : null,
             'Discount now' => isset($details['discount_percentage']) ? $details['discount_percentage'].'%' : null,
             'Method' => \App\Services\PaymentService::REFUND_METHODS[$refund->method] ?? $refund->method, 'Reference' => $refund->reference,

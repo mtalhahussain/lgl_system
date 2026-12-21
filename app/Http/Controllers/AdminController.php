@@ -22,6 +22,7 @@ class AdminController extends Controller
         $stats = ['Active students' => User::students()->where('is_active', true)->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->count(),
             'Teachers' => User::teachers()->where('is_active', true)->count(), 'Ongoing batches' => Batch::where('status', 'ongoing')->count()];
         $finance = \Illuminate\Support\Facades\Schema::hasTable('payments') ? app(\App\Services\OverviewService::class)->financialTotals() : null;
+        $profitLoss = \Illuminate\Support\Facades\Schema::hasTable('expenses') ? app(\App\Services\ProfitLossService::class)->total(now()) : null;
         $recent = Enrollment::with(['student:id,name,role', 'batch:id,name'])->orderByDesc('id')->limit(10)->get();
         $context = app(\App\Support\BranchContext::class);
         $branchDays = null;
@@ -38,7 +39,7 @@ class AdminController extends Controller
         $endingSoon = app(\App\Services\TeacherScheduleService::class)->batchesEndingSoon($teacherFreeSlotDays, $branchDays);
         $branchNames = $branchDays ? \App\Models\Branch::whereIn('id', array_keys($branchDays))->orderBy('name')->get(['id', 'code']) : collect();
 
-        return view('dashboards.admin', compact('stats', 'finance', 'recent', 'endingSoon', 'teacherFreeSlotDays', 'branchDays', 'branchNames', 'branchSummary'));
+        return view('dashboards.admin', compact('stats', 'finance', 'profitLoss', 'recent', 'endingSoon', 'teacherFreeSlotDays', 'branchDays', 'branchNames', 'branchSummary'));
     }
 
     /** Active students, teachers (by home branch), ongoing batches and leads per branch, for the All branches dashboard. */

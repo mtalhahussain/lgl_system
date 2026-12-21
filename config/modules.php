@@ -9,7 +9,7 @@
  * Staff: admin modules split into view/create/edit/delete actions, each listing the admin routes it opens.
  * Staff is denied by default: only ticked actions open. Admin-only areas are deliberately absent and can
  * never be granted: Users & permissions (accounts.*, staff.*), Settings & integrations (settings.*,
- * whatsapp.*, biometric.*), Payroll & refunds (payroll.*), and the Admin dashboard (finance totals).
+ * whatsapp.*, biometric.*), Payroll & refunds (payroll.*), profit & loss (reports.profit-loss), and the Admin dashboard (finance totals).
  *
  * Dashboard, notifications and own account settings stay available to every role. Admin always has everything.
  */
@@ -80,6 +80,12 @@ return [
             'view' => ['materials.index', 'materials.view', 'materials.download'],
             'create' => ['materials.store'],
             'delete' => ['materials.destroy'],
+        ]],
+        'expenses' => ['label' => 'Expenses', 'icon' => 'fa-receipt', 'actions' => [
+            'view' => ['expenses.index'],
+            'create' => ['expenses.create', 'expenses.store'],
+            'edit' => ['expenses.categories', 'expenses.categories.store', 'expenses.categories.update'],
+            'delete' => ['expenses.void'],
         ]],
         'reports' => ['label' => 'Reports', 'icon' => 'fa-chart-bar', 'actions' => [
             'view' => ['reports.index', 'reports.generate', 'fees.reports'],

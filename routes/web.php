@@ -334,6 +334,16 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
     Route::post('/people/{user}/resync-machine', [BiometricController::class, 'resyncUser'])
         ->name('biometric.resync-user')->middleware('role:admin');
 
+    // Expenses (U180): Admin, or Staff with the Expenses permission. Profit & loss is Admin only (includes salaries).
+    Route::get('/expenses', [\App\Http\Controllers\ExpenseController::class, 'index'])->name('expenses.index')->middleware('role:admin');
+    Route::get('/expenses/create', [\App\Http\Controllers\ExpenseController::class, 'create'])->name('expenses.create')->middleware('role:admin');
+    Route::post('/expenses', [\App\Http\Controllers\ExpenseController::class, 'store'])->name('expenses.store')->middleware('role:admin');
+    Route::post('/expenses/{expense}/void', [\App\Http\Controllers\ExpenseController::class, 'void'])->name('expenses.void')->middleware('role:admin');
+    Route::get('/expenses/categories', [\App\Http\Controllers\ExpenseController::class, 'categories'])->name('expenses.categories')->middleware('role:admin');
+    Route::post('/expenses/categories', [\App\Http\Controllers\ExpenseController::class, 'storeCategory'])->name('expenses.categories.store')->middleware('role:admin');
+    Route::put('/expenses/categories/{category}', [\App\Http\Controllers\ExpenseController::class, 'updateCategory'])->name('expenses.categories.update')->middleware('role:admin');
+    Route::get('/reports/profit-loss', [\App\Http\Controllers\ProfitLossController::class, 'show'])->name('reports.profit-loss')->middleware('role:admin');
+
     // Branch management: Admin only, never grantable to Staff (U170).
     Route::post('/branch-context', [\App\Http\Controllers\BranchContextController::class, 'switch'])->name('branch-context.switch')->middleware('role:admin');
     Route::get('/branches', [\App\Http\Controllers\BranchController::class, 'index'])->name('branches.index')->middleware('role:admin');

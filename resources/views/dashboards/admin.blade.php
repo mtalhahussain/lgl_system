@@ -10,6 +10,10 @@
         <div class="panel metric"><div><div class="metric-label">{{ $label }}</div><div class="metric-value">{{ number_format($value) }}</div><div class="metric-note">Currently active</div></div><span class="metric-icon {{ ['text-accent','text-navy','text-gold-ink'][$loop->index % 3] }}"><i class="fas {{ ['fa-user-graduate','fa-chalkboard-teacher','fa-layer-group'][$loop->index % 3] }}" aria-hidden="true"></i></span></div>
     @endforeach
     <div class="panel metric"><div><div class="metric-label">This month collected</div><div class="metric-value metric-value-sm">{{ $finance ? currency_format($finance['This month net collected']) : 'Unavailable' }}</div><div class="metric-note">Net of period reversals</div></div><span class="metric-icon" class="text-teal"><i class="fas fa-wallet" aria-hidden="true"></i></span></div>
+    @if($profitLoss)
+        <a class="panel metric color-inherit" href="{{ route('expenses.index') }}"><div><div class="metric-label">This month expenses</div><div class="metric-value metric-value-sm">{{ \App\Services\ProfitLossService::format($profitLoss['expenses']) }}</div><div class="metric-note">Salaries paid {{ \App\Services\ProfitLossService::format($profitLoss['salaries']) }}</div></div><span class="metric-icon text-accent"><i class="fas fa-receipt" aria-hidden="true"></i></span></a>
+        <a class="panel metric color-inherit" href="{{ route('reports.profit-loss') }}"><div><div class="metric-label">This month net</div><div class="metric-value metric-value-sm">{{ \App\Services\ProfitLossService::format($profitLoss['net']) }}</div><div class="metric-note">Fees − refunds − salaries − expenses</div></div><span class="metric-icon text-navy"><i class="fas fa-scale-balanced" aria-hidden="true"></i></span></a>
+    @endif
 </div>
 @include('dashboards.partials.batches-ending-soon')
 @if($branchSummary)

@@ -216,6 +216,14 @@
                         </li>
                         @endif
                         
+                        @if(can_route('expenses.index'))
+                        <li class="nav-item">
+                            <a class="nav-link {{ request()->is('expenses*') ? 'active' : '' }}" href="{{ route('expenses.index') }}">
+                                <i class="fas fa-receipt me-2"></i>Expenses
+                            </a>
+                        </li>
+                        @endif
+
                         @if(can_route('attendance.index'))
                         <!-- Attendance Management -->
                         <li class="nav-item">

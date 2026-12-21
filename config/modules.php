@@ -87,6 +87,12 @@ return [
             'edit' => ['expenses.categories', 'expenses.categories.store', 'expenses.categories.update'],
             'delete' => ['expenses.void'],
         ]],
+        'contacts' => ['label' => 'Contacts', 'icon' => 'fa-address-book', 'actions' => [
+            'view' => ['contacts.index'],
+            'create' => ['contacts.create', 'contacts.store'],
+            'edit' => ['contacts.edit', 'contacts.update'],
+            'delete' => ['contacts.destroy'],
+        ]],
         'reports' => ['label' => 'Reports', 'icon' => 'fa-chart-bar', 'actions' => [
             'view' => ['reports.index', 'reports.generate', 'fees.reports'],
         ]],

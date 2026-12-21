@@ -19,7 +19,7 @@ class ApplyBranchContext
     private const STALE_EXEMPT = ['branch-context.switch', 'logout'];
 
     /** Create pages for institute-wide data, open in All branches mode. */
-    private const INSTITUTE_WIDE_CREATE = ['branches.create', 'courses.create', 'accounts.create'];
+    private const INSTITUTE_WIDE_CREATE = ['branches.create', 'courses.create', 'accounts.create', 'contacts.create'];
 
     public function __construct(private BranchContext $context) {}
 

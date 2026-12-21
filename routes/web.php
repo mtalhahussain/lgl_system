@@ -344,6 +344,14 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
     Route::put('/expenses/categories/{category}', [\App\Http\Controllers\ExpenseController::class, 'updateCategory'])->name('expenses.categories.update')->middleware('role:admin');
     Route::get('/reports/profit-loss', [\App\Http\Controllers\ProfitLossController::class, 'show'])->name('reports.profit-loss')->middleware('role:admin');
 
+    // Contacts phone book (U181): Admin, or Staff with the Contacts permission. Institute-wide; private entries stay with their creator.
+    Route::get('/contacts', [\App\Http\Controllers\ContactController::class, 'index'])->name('contacts.index')->middleware('role:admin');
+    Route::get('/contacts/create', [\App\Http\Controllers\ContactController::class, 'create'])->name('contacts.create')->middleware('role:admin');
+    Route::post('/contacts', [\App\Http\Controllers\ContactController::class, 'store'])->name('contacts.store')->middleware('role:admin');
+    Route::get('/contacts/{contact}/edit', [\App\Http\Controllers\ContactController::class, 'edit'])->name('contacts.edit')->middleware('role:admin');
+    Route::put('/contacts/{contact}', [\App\Http\Controllers\ContactController::class, 'update'])->name('contacts.update')->middleware('role:admin');
+    Route::delete('/contacts/{contact}', [\App\Http\Controllers\ContactController::class, 'destroy'])->name('contacts.destroy')->middleware('role:admin');
+
     // Branch management: Admin only, never grantable to Staff (U170).
     Route::post('/branch-context', [\App\Http\Controllers\BranchContextController::class, 'switch'])->name('branch-context.switch')->middleware('role:admin');
     Route::get('/branches', [\App\Http\Controllers\BranchController::class, 'index'])->name('branches.index')->middleware('role:admin');

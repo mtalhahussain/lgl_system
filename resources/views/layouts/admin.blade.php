@@ -224,6 +224,14 @@
                         </li>
                         @endif
 
+                        @if(can_route('contacts.index'))
+                        <li class="nav-item">
+                            <a class="nav-link {{ request()->is('contacts*') ? 'active' : '' }}" href="{{ route('contacts.index') }}">
+                                <i class="fas fa-address-book me-2"></i>Contacts
+                            </a>
+                        </li>
+                        @endif
+
                         @if(can_route('attendance.index'))
                         <!-- Attendance Management -->
                         <li class="nav-item">

@@ -47,6 +47,12 @@ class Branch extends Model
         return $this->belongsToMany(User::class)->withTimestamps();
     }
 
+    /** WhatsApp account choice and reminder schedule (none = institute account and defaults). */
+    public function whatsapp()
+    {
+        return $this->hasOne(BranchWhatsAppSetting::class);
+    }
+
     public function courseFees()
     {
         return $this->hasMany(BranchCourseFee::class);

@@ -278,6 +278,7 @@ Route::middleware(['auth', EnsureActiveAccount::class, EnsurePasswordChanged::cl
     Route::get('/whatsapp', [WhatsAppReminderController::class, 'index'])->name('whatsapp.index')->middleware('role:admin');
     Route::get('/whatsapp/usage', [WhatsAppReminderController::class, 'usage'])->name('whatsapp.usage')->middleware('role:admin');
     Route::put('/whatsapp/settings', [WhatsAppReminderController::class, 'updateSettings'])->name('whatsapp.settings')->middleware('role:admin');
+    Route::put('/whatsapp/branch', [WhatsAppReminderController::class, 'updateBranch'])->name('whatsapp.branch')->middleware('role:admin');
     Route::post('/whatsapp/test', [WhatsAppReminderController::class, 'test'])->name('whatsapp.test')->middleware(['role:admin', 'throttle:10,1']);
     Route::post('/whatsapp/costs/sync', [WhatsAppReminderController::class, 'syncCosts'])->name('whatsapp.costs.sync')->middleware(['role:admin', 'throttle:6,1']);
     Route::post('/enrollments/{enrollment}/whatsapp-reminder', [WhatsAppReminderController::class, 'sendForEnrollment'])

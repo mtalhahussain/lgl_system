@@ -16,6 +16,7 @@
         <a class="btn btn-link" href="{{ route('whatsapp.usage') }}">This month</a>
     @endunless
 </form>
+@if($accountNote)<p class="alert alert-info small">{{ $accountNote }}</p>@endif
 @include('whatsapp.partials.usage')
 <p class="form-text">Each student's reminders, with delivery and charge, are on their profile and in Fee Management.</p>
 @endsection

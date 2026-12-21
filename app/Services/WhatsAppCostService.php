@@ -5,10 +5,14 @@ namespace App\Services;
 use App\Models\Setting;
 use App\Models\WhatsappCost;
 use App\Models\WhatsappMessage;
+use App\Support\WhatsAppProfile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
-/** Copies Meta's approximate daily WhatsApp spend into whatsapp_costs and summarises delivery and spend per month. */
+/**
+ * Copies Meta's approximate daily WhatsApp spend into whatsapp_costs (one set of rows per account: branch_id
+ * null = institute account, else the branch owning the account) and summarises delivery and spend per month.
+ */
 class WhatsAppCostService
 {
     public function __construct(private WhatsAppService $whatsApp) {}
@@ -20,12 +24,13 @@ class WhatsAppCostService
      *
      * @throws \RuntimeException when Meta cannot be read
      */
-    public function sync(int $days = 35): array
+    public function sync(int $days = 35, ?WhatsAppProfile $profile = null): array
     {
+        $profile ??= WhatsAppProfile::institute();
         $days = max(1, min(365, $days));
         $from = today()->subDays($days - 1)->startOfDay();
         $to = now();
-        $result = $this->whatsApp->pricingAnalytics($from->getTimestamp(), $to->getTimestamp());
+        $result = $this->whatsApp->pricingAnalytics($from->getTimestamp(), $to->getTimestamp(), $profile);
         $rows = [];
         foreach ($result['points'] as $point) {
             if (! is_numeric($point['start'] ?? null)) {
@@ -39,30 +44,35 @@ class WhatsAppCostService
             $rows[$key]['volume'] += max(0, (int) ($point['volume'] ?? 0));
             $rows[$key]['cost'] += max(0, (float) ($point['cost'] ?? 0));
         }
-        DB::transaction(function () use ($rows, $from, $result) {
-            WhatsappCost::where('day', '>=', $from->toDateString())->delete();
+        $account = $profile->accountBranchId;
+        DB::transaction(function () use ($rows, $from, $result, $account, $profile) {
+            self::forAccount(WhatsappCost::query(), $account)->where('day', '>=', $from->toDateString())->delete();
             $now = now();
             foreach ($rows as $key => $values) {
                 [$day, $category, $type, $country] = explode('|', $key);
-                WhatsappCost::create(['day' => $day, 'pricing_category' => $category, 'pricing_type' => $type, 'country' => $country,
+                WhatsappCost::create(['branch_id' => $account, 'day' => $day, 'pricing_category' => $category, 'pricing_type' => $type, 'country' => $country,
                     'volume' => $values['volume'], 'cost' => number_format($values['cost'], 4, '.', ''), 'currency' => $result['currency'],
                     'created_at' => $now, 'updated_at' => $now]);
             }
-            Setting::updateOrCreate(['key' => 'whatsapp_costs_synced_at'], ['value' => $now->toIso8601String(), 'type' => 'text',
+            Setting::updateOrCreate(['key' => $profile->costsSyncKey()], ['value' => $now->toIso8601String(), 'type' => 'text',
                 'group' => 'whatsapp', 'label' => 'WhatsApp spend last read from Meta', 'is_public' => false]);
         });
 
         return ['days' => $days, 'rows' => count($rows), 'currency' => $result['currency']];
     }
 
-    /** Delivery counts from our own log plus Meta's approximate spend for one calendar month. */
-    public function monthSummary(Carbon $month): array
+    /**
+     * Delivery counts from our own log (already limited to the working branch) plus Meta's approximate spend
+     * for one calendar month: of one account when $profile is given, else of every account.
+     */
+    public function monthSummary(Carbon $month, ?WhatsAppProfile $profile = null): array
     {
         $start = $month->copy()->startOfMonth();
         $end = $month->copy()->endOfMonth();
         $messages = WhatsappMessage::where('kind', '!=', 'test')->whereBetween('created_at', [$start, $end]);
         $count = fn (callable $scope) => $scope((clone $messages))->count();
-        $costs = WhatsappCost::whereBetween('day', [$start->toDateString(), $end->toDateString()])->get();
+        $costs = WhatsappCost::whereBetween('day', [$start->toDateString(), $end->toDateString()])
+            ->when($profile, fn ($query) => self::forAccount($query, $profile->accountBranchId))->get();
 
         return [
             'label' => $start->format('F Y'),
@@ -80,11 +90,16 @@ class WhatsAppCostService
         ];
     }
 
-    public function lastSyncedAt(): ?Carbon
+    public function lastSyncedAt(?WhatsAppProfile $profile = null): ?Carbon
     {
-        $value = Setting::get('whatsapp_costs_synced_at');
+        $value = Setting::get(($profile ?? WhatsAppProfile::institute())->costsSyncKey());
 
         return is_string($value) && $value !== '' ? Carbon::parse($value) : null;
+    }
+
+    private static function forAccount($query, ?int $accountBranchId)
+    {
+        return $accountBranchId === null ? $query->whereNull('branch_id') : $query->where('branch_id', $accountBranchId);
     }
 
     private function label(mixed $value): string

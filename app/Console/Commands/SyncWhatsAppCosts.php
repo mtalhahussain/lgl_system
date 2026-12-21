@@ -3,7 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Services\WhatsAppCostService;
-use App\Services\WhatsAppService;
+use App\Support\BranchContext;
+use App\Support\WhatsAppProfile;
 use Illuminate\Console\Command;
 
 class SyncWhatsAppCosts extends Command
@@ -12,22 +13,29 @@ class SyncWhatsAppCosts extends Command
 
     protected $description = "Read Meta's approximate daily WhatsApp spend (pricing_analytics) into the app";
 
-    public function handle(WhatsAppCostService $costs, WhatsAppService $whatsApp): int
+    /** Institute account and every branch's own account, each read once with its own token and business account. */
+    public function handle(WhatsAppCostService $costs): int
     {
-        if (! $whatsApp->analyticsConfigured()) {
-            $this->warn('Skipped: set WHATSAPP_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID in .env to read WhatsApp spend.');
+        $accounts = array_filter(WhatsAppProfile::accounts(), fn (WhatsAppProfile $profile) => $profile->analyticsConfigured());
+        if ($accounts === []) {
+            $this->warn('Skipped: set WHATSAPP_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID in .env (or a branch\'s business account id) to read WhatsApp spend.');
 
             return self::FAILURE;
         }
-        try {
-            $result = $costs->sync((int) $this->option('days'));
-        } catch (\RuntimeException $exception) {
-            $this->error($exception->getMessage());
+        $failed = false;
+        foreach ($accounts as $profile) {
+            $label = $profile->accountBranchId === null ? 'Institute account' : BranchContext::labelFor($profile->accountBranchId).' account';
+            try {
+                $result = $costs->sync((int) $this->option('days'), $profile);
+            } catch (\RuntimeException $exception) {
+                $this->error($label.': '.$exception->getMessage());
+                $failed = true;
 
-            return self::FAILURE;
+                continue;
+            }
+            $this->info("{$label}: WhatsApp spend {$result['rows']} rows for the last {$result['days']} days".($result['currency'] ? " ({$result['currency']})" : '').'.');
         }
-        $this->info("WhatsApp spend: {$result['rows']} rows for the last {$result['days']} days".($result['currency'] ? " ({$result['currency']})" : '').'.');
 
-        return self::SUCCESS;
+        return $failed ? self::FAILURE : self::SUCCESS;
     }
 }

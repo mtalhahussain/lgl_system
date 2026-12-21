@@ -73,7 +73,7 @@
             <input class="form-check-input" type="checkbox" role="switch" id="whatsapp_enabled" name="whatsapp_enabled" value="1" @checked(old('whatsapp_enabled', $whatsapp['enabled']))>
             <label class="form-check-label" for="whatsapp_enabled"><strong>Automatic fee reminders</strong></label>
         </div>
-        <p class="form-text mt-0 mb-3">The scheduler runs every day at 10:00 and sends a WhatsApp reminder to students with an unpaid installment. When off, it sends nothing. Manual reminders from Fee Management still work.</p>
+        <p class="form-text mt-0 mb-3">The scheduler runs every day at 10:00 and sends a WhatsApp reminder to students with an unpaid installment. When off, it sends nothing. Manual reminders from Fee Management still work. These are the defaults; each branch can use its own account and schedule on the WhatsApp page.</p>
         <label class="form-label" for="whatsapp_days_before">Days before due date</label>
         <input class="form-control" id="whatsapp_days_before" name="whatsapp_days_before" type="number" min="0" max="30" step="1" value="{{ old('whatsapp_days_before', $whatsapp['days_before']) }}" required>
         @error('whatsapp_days_before')<p class="text-danger mb-0">{{ $message }}</p>@enderror

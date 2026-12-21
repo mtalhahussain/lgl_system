@@ -2,15 +2,16 @@
 
 namespace App\Services;
 
+use App\Support\WhatsAppProfile;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
-/** Meta WhatsApp Cloud API template sender (reused from the gym project). */
+/** Meta WhatsApp Cloud API template sender. Every call uses one account profile; without one, the institute (.env) account. */
 class WhatsAppService
 {
-    public function configured(): bool
+    public function configured(?WhatsAppProfile $profile = null): bool
     {
-        return (string) config('whatsapp.token') !== '' && (string) config('whatsapp.phone_number_id') !== '';
+        return ($profile ?? WhatsAppProfile::institute())->configured();
     }
 
     /**
@@ -20,10 +21,13 @@ class WhatsAppService
      *
      * @throws RuntimeException when not configured or Meta rejects the request
      */
-    public function sendTemplate(string $to, string $template, string $language, array $bodyParams): string
+    public function sendTemplate(string $to, string $template, string $language, array $bodyParams, ?WhatsAppProfile $profile = null): string
     {
-        if (! $this->configured()) {
-            throw new RuntimeException('WhatsApp is not configured. Set WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID in .env.');
+        $profile ??= WhatsAppProfile::institute();
+        if (! $profile->configured()) {
+            throw new RuntimeException($profile->source === 'institute'
+                ? 'WhatsApp is not configured. Set WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID in .env.'
+                : 'This branch\'s WhatsApp account is not configured (phone number id or token missing).');
         }
         $payload = ['messaging_product' => 'whatsapp', 'to' => $to, 'type' => 'template',
             'template' => ['name' => $template, 'language' => ['code' => $language]]];
@@ -31,9 +35,9 @@ class WhatsAppService
             $payload['template']['components'] = [['type' => 'body',
                 'parameters' => array_map(fn ($value) => ['type' => 'text', 'text' => (string) $value], array_values($bodyParams))]];
         }
-        $url = rtrim((string) config('whatsapp.base_url'), '/').'/'.config('whatsapp.version').'/'.config('whatsapp.phone_number_id').'/messages';
+        $url = rtrim((string) config('whatsapp.base_url'), '/').'/'.config('whatsapp.version').'/'.$profile->phoneNumberId.'/messages';
         try {
-            $response = Http::withToken((string) config('whatsapp.token'))->acceptJson()->asJson()
+            $response = Http::withToken($profile->token)->acceptJson()->asJson()
                 ->timeout((int) config('whatsapp.timeout', 15))->post($url, $payload);
         } catch (\Throwable $exception) {
             throw new RuntimeException('WhatsApp API not reachable: '.$exception->getMessage());
@@ -52,9 +56,9 @@ class WhatsAppService
     }
 
     /** Spend can be read only with the Business Account ID as well as the token. */
-    public function analyticsConfigured(): bool
+    public function analyticsConfigured(?WhatsAppProfile $profile = null): bool
     {
-        return (string) config('whatsapp.token') !== '' && (string) config('whatsapp.business_account_id') !== '';
+        return ($profile ?? WhatsAppProfile::institute())->analyticsConfigured();
     }
 
     /**
@@ -64,16 +68,17 @@ class WhatsAppService
      *
      * @throws RuntimeException when not configured or Meta rejects the request
      */
-    public function pricingAnalytics(int $start, int $end): array
+    public function pricingAnalytics(int $start, int $end, ?WhatsAppProfile $profile = null): array
     {
-        if (! $this->analyticsConfigured()) {
+        $profile ??= WhatsAppProfile::institute();
+        if (! $profile->analyticsConfigured()) {
             throw new RuntimeException('Set WHATSAPP_TOKEN and WHATSAPP_BUSINESS_ACCOUNT_ID in .env to read WhatsApp spend.');
         }
         $fields = 'currency,pricing_analytics.start('.$start.').end('.$end.').granularity(DAILY)'
             .'.dimensions(PRICING_CATEGORY,PRICING_TYPE,COUNTRY)';
-        $url = rtrim((string) config('whatsapp.base_url'), '/').'/'.config('whatsapp.version').'/'.config('whatsapp.business_account_id');
+        $url = rtrim((string) config('whatsapp.base_url'), '/').'/'.config('whatsapp.version').'/'.$profile->businessAccountId;
         try {
-            $response = Http::withToken((string) config('whatsapp.token'))->acceptJson()
+            $response = Http::withToken($profile->token)->acceptJson()
                 ->timeout((int) config('whatsapp.timeout', 15))->get($url, ['fields' => $fields]);
         } catch (\Throwable $exception) {
             throw new RuntimeException('WhatsApp API not reachable: '.$exception->getMessage());

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 /** One WhatsApp template message attempt. Only the delivery outcome (send result and Meta status webhooks) is written after creation. */
 class WhatsappMessage extends Model
 {
+    use BelongsToBranch;
+
     public const KINDS = ['before_due' => 'Before due date', 'due_today' => 'On due date', 'manual' => 'Sent by Admin', 'test' => 'Test message'];
 
     /** Status progression; a webhook never moves a message backwards (they can arrive out of order). */
@@ -31,6 +34,12 @@ class WhatsappMessage extends Model
             }
         });
         static::deleting(fn () => throw new \LogicException('WhatsApp message history cannot be deleted.'));
+    }
+
+    /** A reminder belongs to the admission's branch, else the student's (test messages: the working branch). */
+    protected function inheritedBranchId(): ?int
+    {
+        return self::branchOf(Enrollment::class, $this->enrollment_id) ?? self::branchOf(User::class, $this->student_id);
     }
 
     public function student()

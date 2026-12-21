@@ -3,16 +3,18 @@
 namespace App\Services;
 
 use App\Models\Batch;
+use App\Models\Branch;
 use App\Models\Enrollment;
 use App\Models\FeeInstallment;
-use App\Models\Setting;
 use App\Models\User;
 use App\Models\WhatsappMessage;
+use App\Support\BranchContext;
 use App\Support\Money;
+use App\Support\WhatsAppProfile;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\ValidationException;
 
-/** WhatsApp fee reminders: automatic (before/on due date, once each) and Admin manual sends. */
+/** WhatsApp fee reminders: automatic (before/on due date, once each) and Admin manual sends, each through the student's branch account. */
 class FeeReminderService
 {
     /** Suggested Meta template body; {{n}} are the positional values built by bodyParams(). */
@@ -34,10 +36,10 @@ class FeeReminderService
     /** Variable 5: the institute, plus the batch's branch when several branches are active (same approved template). */
     private static function sender(?Batch $batch): string
     {
-        if (! $batch?->branch_id || \App\Models\Branch::active()->count() < 2) {
+        if (! $batch?->branch_id || Branch::active()->count() < 2) {
             return institute_name();
         }
-        $branch = \App\Models\Branch::find($batch->branch_id);
+        $branch = Branch::find($batch->branch_id);
 
         return $branch ? institute_name().' ('.$branch->name.')' : institute_name();
     }
@@ -56,35 +58,56 @@ class FeeReminderService
         return strtr(self::SUGGESTED_TEMPLATE, collect($params)->mapWithKeys(fn ($value, $i) => ['{{'.($i + 1).'}}' => (string) $value])->all());
     }
 
-    public function settings(): array
+    /** Reminder settings of one branch (null = institute defaults), in the shape the pages and commands use. */
+    public function settings(?int $branchId = null): array
     {
-        return [
-            'enabled' => Setting::get('whatsapp_reminders_enabled', '0') === '1',
-            'days_before' => max(0, min(30, (int) Setting::get('whatsapp_days_before', 3))),
-            'on_due_date' => Setting::get('whatsapp_send_on_due_date', '1') === '1',
-            'template' => (string) Setting::get('whatsapp_template_name', 'fee_reminder'),
-            'language' => (string) Setting::get('whatsapp_template_language', 'en'),
-            'number' => (string) Setting::get('whatsapp_number', ''),
-        ];
+        $profile = WhatsAppProfile::forBranch($branchId);
+
+        return ['enabled' => $profile->enabled, 'days_before' => $profile->daysBefore, 'on_due_date' => $profile->onDueDate,
+            'template' => $profile->template, 'language' => $profile->language, 'number' => $profile->number];
     }
 
-    /** Daily run. @return array{sent: int, failed: int, skipped: int} */
-    public function sendDue(): array
+    /** Branches whose automatic reminders are on, keyed by id, with their profile. @return array<int, WhatsAppProfile> */
+    public function enabledBranches(): array
     {
-        $settings = $this->settings();
+        $profiles = [];
+        foreach (Branch::orderBy('id')->pluck('id') as $id) {
+            $profile = WhatsAppProfile::forBranch((int) $id);
+            if ($profile->enabled) {
+                $profiles[(int) $id] = $profile;
+            }
+        }
+
+        return $profiles;
+    }
+
+    /**
+     * Daily run, branch by branch, each with its own schedule and account. Branches that are switched off
+     * or whose account is not configured are left out.
+     *
+     * @param  array<int, int>|null  $branchIds  null = every enabled branch
+     * @return array{sent: int, failed: int, skipped: int}
+     */
+    public function sendDue(?array $branchIds = null): array
+    {
         $totals = ['sent' => 0, 'failed' => 0, 'skipped' => 0];
-        $targets = array_filter([
-            'before_due' => $settings['days_before'] > 0 ? today()->addDays($settings['days_before']) : null,
-            'due_today' => $settings['on_due_date'] ? today() : null,
-        ]);
-        foreach ($targets as $kind => $date) {
-            $installments = FeeInstallment::outstanding()->whereDate('due_date', $date->toDateString())
-                ->whereHas('enrollment', fn ($query) => $query->whereIn('status', ['active', 'completed'])
-                    ->whereHas('student', fn ($student) => $student->where('is_active', true)))
-                ->with(['enrollment.student', 'enrollment.batch.course'])->orderBy('id')->get();
-            foreach ($installments as $installment) {
-                $message = $this->deliver($installment, $kind, "{$kind}:{$installment->id}", null);
-                $totals[$message ? ($message->status === 'sent' ? 'sent' : 'failed') : 'skipped']++;
+        foreach ($this->enabledBranches() as $branchId => $profile) {
+            if (($branchIds !== null && ! in_array($branchId, $branchIds, true)) || ! $profile->configured()) {
+                continue;
+            }
+            $targets = array_filter([
+                'before_due' => $profile->daysBefore > 0 ? today()->addDays($profile->daysBefore) : null,
+                'due_today' => $profile->onDueDate ? today() : null,
+            ]);
+            foreach ($targets as $kind => $date) {
+                $installments = FeeInstallment::outstanding()->whereDate('due_date', $date->toDateString())
+                    ->whereHas('enrollment', fn ($query) => $query->where('branch_id', $branchId)->whereIn('status', ['active', 'completed'])
+                        ->whereHas('student', fn ($student) => $student->where('is_active', true)))
+                    ->with(['enrollment.student', 'enrollment.batch.course'])->orderBy('id')->get();
+                foreach ($installments as $installment) {
+                    $message = $this->deliver($installment, $kind, "{$kind}:{$installment->id}", null, $profile);
+                    $totals[$message ? ($message->status === 'sent' ? 'sent' : 'failed') : 'skipped']++;
+                }
             }
         }
 
@@ -110,23 +133,24 @@ class FeeReminderService
             $enrollment->loadMissing(['student', 'batch']);
             $params = self::bodyParams($enrollment->student->name, Money::decimal($charges), today(), $enrollment->batch);
 
-            return $this->send($enrollment->student_id, $enrollment->id, null, 'manual', null, $enrollment->student->phone, $params, $actor);
+            return $this->send($enrollment->student_id, $enrollment->id, null, 'manual', null, $enrollment->student->phone, $params, $actor,
+                WhatsAppProfile::forBranch($enrollment->branch_id));
         }
 
-        return $this->deliver($installment, 'manual', null, $actor);
+        return $this->deliver($installment, 'manual', null, $actor, WhatsAppProfile::forBranch($enrollment->branch_id));
     }
 
-    /** Admin check of the setup: sends the template with sample values to any number. */
+    /** Admin check of the setup: sends the template with sample values to any number, through the working branch's account. */
     public function sendTest(string $phone, User $actor): WhatsappMessage
     {
         abort_unless($actor->isAdmin() && $actor->is_active, 403);
         $params = $this->sampleParams($actor);
 
-        return $this->send(null, null, null, 'test', null, $phone, $params, $actor);
+        return $this->send(null, null, null, 'test', null, $phone, $params, $actor, WhatsAppProfile::forBranch(app(BranchContext::class)->id()));
     }
 
     /** Null when an automatic reminder was already recorded (another run got there first). */
-    private function deliver(FeeInstallment $installment, string $kind, ?string $key, ?User $actor): ?WhatsappMessage
+    private function deliver(FeeInstallment $installment, string $kind, ?string $key, ?User $actor, WhatsAppProfile $profile): ?WhatsappMessage
     {
         $enrollment = $installment->enrollment;
         $student = $enrollment->student;
@@ -136,19 +160,18 @@ class FeeReminderService
         $amount = Money::decimal(Money::minor((string) $installment->outstanding_amount) + $charges);
         $params = self::bodyParams($student->name, $amount, $installment->due_date, $batch);
 
-        return $this->send($student->id, $enrollment->id, $installment->id, $kind, $key, $student->phone, $params, $actor);
+        return $this->send($student->id, $enrollment->id, $installment->id, $kind, $key, $student->phone, $params, $actor, $profile);
     }
 
     private function send(?int $studentId, ?int $enrollmentId, ?int $installmentId, string $kind, ?string $key,
-        ?string $phone, array $params, ?User $actor): ?WhatsappMessage
+        ?string $phone, array $params, ?User $actor, WhatsAppProfile $profile): ?WhatsappMessage
     {
-        $settings = $this->settings();
         $number = $this->whatsApp->normalizePhone($phone);
         try {
             // Claim first: the unique key stops a second run from messaging the same student twice.
             $message = WhatsappMessage::create(['student_id' => $studentId, 'enrollment_id' => $enrollmentId,
                 'fee_installment_id' => $installmentId, 'kind' => $kind, 'dedupe_key' => $key, 'phone' => $number ?? mb_substr((string) $phone, 0, 20),
-                'template' => $settings['template'], 'params' => $params, 'status' => 'sending', 'sent_by' => $actor?->id]);
+                'template' => $profile->template, 'params' => $params, 'status' => 'sending', 'sent_by' => $actor?->id]);
         } catch (UniqueConstraintViolationException) {
             return null;
         }
@@ -158,7 +181,7 @@ class FeeReminderService
             return $message;
         }
         try {
-            $id = $this->whatsApp->sendTemplate($number, $settings['template'], $settings['language'], $params);
+            $id = $this->whatsApp->sendTemplate($number, $profile->template, $profile->language, $params, $profile);
             $message->update(['status' => 'sent', 'provider_message_id' => $id]);
         } catch (\RuntimeException $exception) {
             $message->update(['status' => 'failed', 'error' => mb_substr($exception->getMessage(), 0, 1000)]);

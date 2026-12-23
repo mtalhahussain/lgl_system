@@ -10,6 +10,9 @@ class Attendance extends Model
 {
     use HasFactory;
 
+    /** Marked absent by the system because the student had not joined when the online class ended. */
+    public const SOURCE_AUTO_ONLINE_END = 'auto_online_end';
+
     protected $fillable = [
         'class_session_id',
         'student_id',

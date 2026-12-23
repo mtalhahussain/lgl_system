@@ -46,6 +46,9 @@ class ClassTeachingService
                 $session->update(['teaching_status' => $outcome, 'teaching_recorded_at' => now(),
                     'teaching_recorded_by' => auth()->id(), 'teaching_reason' => $outcome === 'missed' ? trim($reason) : null,
                     'status' => $outcome === 'missed' ? 'cancelled' : 'completed']);
+                if ($outcome === 'taken') {
+                    app(AttendanceService::class)->markOnlineAbsentees($session, auth()->user());
+                }
             }
             AuditLog::create(['actor_id' => auth()->id(), 'action' => 'class.'.$outcome,
                 'subject_type' => 'class_session', 'subject_id' => $session->id,

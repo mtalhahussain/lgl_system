@@ -241,6 +241,74 @@ class OnlineSelfAttendanceTest extends TestCase
         $response->assertSee('Join Class');
     }
 
+    private function enrolStudent(array $enrollment = [], array $user = []): User
+    {
+        $student = User::factory()->create($user + ['role' => 'student', 'is_active' => true]);
+        Enrollment::create($enrollment + ['student_id' => $student->id, 'batch_id' => $this->batch->id,
+            'enrollment_date' => '2026-10-01', 'total_fee' => 30000, 'status' => 'active']);
+
+        return $student;
+    }
+
+    public function test_ending_online_class_marks_only_unrecorded_eligible_students_absent(): void
+    {
+        $missing = $this->enrolStudent();
+        $excused = $this->enrolStudent();
+        $late = $this->enrolStudent();
+        $futureJoiner = $this->enrolStudent(['enrollment_date' => '2026-11-20']);
+        $dropped = $this->enrolStudent(['status' => 'dropped', 'dropout_date' => '2026-11-01']);
+        $inactive = $this->enrolStudent([], ['is_active' => false]);
+        app(AttendanceService::class)->selfMarkOnline($this->session, $this->student);
+        Attendance::create(['class_session_id' => $this->session->id, 'student_id' => $excused->id, 'status' => 'excused', 'notes' => 'Informed']);
+        Attendance::create(['class_session_id' => $this->session->id, 'student_id' => $late->id, 'status' => 'late']);
+
+        $teacher = User::findOrFail($this->batch->teacher_id);
+        $this->actingAs($teacher)->get(route('class-sessions.show', $this->session))->assertSee('will be marked Absent');
+        $this->post(route('class-sessions.end', $this->session))->assertRedirect()
+            ->assertSessionHas('success', 'Class session ended! 1 student who did not join was marked Absent.');
+
+        $statuses = Attendance::where('class_session_id', $this->session->id)->pluck('status', 'student_id');
+        $this->assertCount(4, $statuses);
+        $this->assertSame('present', $statuses[$this->student->id]);
+        $this->assertSame('excused', $statuses[$excused->id]);
+        $this->assertSame('late', $statuses[$late->id]);
+        $this->assertSame('absent', $statuses[$missing->id]);
+        foreach ([$futureJoiner, $dropped, $inactive] as $skipped) {
+            $this->assertArrayNotHasKey($skipped->id, $statuses->all());
+        }
+        $row = Attendance::where('student_id', $missing->id)->sole();
+        $this->assertSame('auto_online_end', $row->source);
+        $this->assertNull($row->check_in_time);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.auto_absent', 'actor_id' => $teacher->id, 'subject_id' => $row->id]);
+        $this->get(route('class-sessions.show', $this->session))->assertOk()->assertSee('Did not join');
+
+        // Ending again changes nothing, and the teacher can still correct the row with a reason.
+        $this->post(route('class-sessions.end', $this->session))->assertRedirect();
+        $this->assertSame(4, Attendance::count());
+        app(AttendanceService::class)->markBulkAttendance($this->session->id,
+            [['student_id' => $missing->id, 'status' => 'present']], 'Joined through a direct link.');
+        $this->assertSame('present', $row->fresh()->status);
+        $this->post(route('class-sessions.end', $this->session))->assertRedirect();
+        $this->assertSame('present', $row->fresh()->status);
+    }
+
+    public function test_ending_does_not_auto_absent_in_person_or_never_started_classes(): void
+    {
+        $teacher = User::findOrFail($this->batch->teacher_id);
+        // Never started in the portal: students had no chance to join.
+        $this->session->update(['status' => 'scheduled', 'teaching_started_at' => null]);
+        $this->actingAs($teacher)->get(route('class-sessions.show', $this->session))->assertDontSee('will be marked Absent');
+        $this->post(route('class-sessions.end', $this->session))->assertRedirect()->assertSessionHas('success', 'Class session ended!');
+        $this->assertDatabaseCount('attendances', 0);
+
+        $this->batch->update(['meeting_platform' => 'in_person']);
+        $inPerson = ClassSession::create(['batch_id' => $this->batch->id, 'session_date' => '2026-11-10', 'start_time' => '12:00', 'end_time' => '13:00',
+            'topic' => 'Room class', 'status' => 'ongoing', 'teaching_started_at' => '2026-11-10 08:50:00']);
+        $this->post(route('class-sessions.end', $inPerson))->assertRedirect();
+        $this->assertSame('taken', $inPerson->fresh()->teaching_status);
+        $this->assertDatabaseCount('attendances', 0);
+    }
+
     public function test_self_mark_blocked_for_completed_session(): void
     {
         $this->session->update(['status' => 'completed', 'teaching_status' => 'taken', 'teaching_recorded_at' => now()]);

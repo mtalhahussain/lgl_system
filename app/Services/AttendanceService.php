@@ -107,6 +107,35 @@ class AttendanceService
         });
     }
 
+    /**
+     * When a live online class ends, students who could have joined but have no record are absent.
+     * Existing rows are never changed. Call inside the transaction that holds the session lock,
+     * so a join in progress either lands first or is refused because the class has ended.
+     */
+    public function markOnlineAbsentees(ClassSession $session, User $actor): void
+    {
+        if (! $session->isOnline() || ! $session->teaching_started_at) {
+            return; // Never started in the portal: students had no chance to join.
+        }
+
+        $studentIds = $session->eligibleEnrollments()
+            ->whereHas('student', fn ($query) => $query->where('is_active', true))
+            ->whereNotIn('student_id', $session->attendances()->select('student_id'))
+            ->distinct()->pluck('student_id');
+
+        foreach ($studentIds as $studentId) {
+            $record = Attendance::firstOrCreate(
+                ['class_session_id' => $session->id, 'student_id' => $studentId],
+                ['status' => 'absent', 'source' => Attendance::SOURCE_AUTO_ONLINE_END],
+            );
+            if ($record->wasRecentlyCreated) {
+                AuditLog::create(['actor_id' => $actor->id, 'action' => 'attendance.auto_absent',
+                    'subject_type' => 'attendance', 'subject_id' => $record->id, 'reason' => null,
+                    'changes' => ['after' => ['status' => 'absent', 'source' => Attendance::SOURCE_AUTO_ONLINE_END]], 'created_at' => now()]);
+            }
+        }
+    }
+
     public function statistics($query): array
     {
         $counts = (clone $query)->reorder()->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');

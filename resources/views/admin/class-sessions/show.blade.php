@@ -63,7 +63,7 @@
                     @unless($classSession->teaching_started_at)
                         @if(can_route('class-sessions.start'))<form method="post" action="{{ route('class-sessions.start', $classSession) }}" @if($classSession->isOnline()) target="_blank" rel="noopener noreferrer" @endif>@csrf<button class="btn btn-outline-primary">Start class</button></form>@endif
                     @endunless
-                    @if(can_route('class-sessions.end'))<form method="post" action="{{ route('class-sessions.end', $classSession) }}" data-confirm="End this class and record it as taken?">@csrf<button class="btn btn-primary">{{ $classSession->isOnline() ? 'End class' : 'Class taken' }}</button></form>@endif
+                    @if(can_route('class-sessions.end'))<form method="post" action="{{ route('class-sessions.end', $classSession) }}" data-confirm="End this class and record it as taken?{{ $classSession->isOnline() && $classSession->teaching_started_at ? ' Students who have not joined will be marked Absent.' : '' }}">@csrf<button class="btn btn-primary">{{ $classSession->isOnline() ? 'End class' : 'Class taken' }}</button></form>@endif
                 </div>
             @endif
         </div>
@@ -101,7 +101,7 @@
             @forelse($records as $record)
                 <tr>
                     <td><div class="person-cell"><span class="user-avatar" aria-hidden="true">{{ mb_substr($record->student->name, 0, 1) }}</span><div><strong>{{ $record->student->name }}</strong><span class="cell-sub">{{ $record->student->student_id }}</span></div></div></td>
-                    <td><x-list.status :value="$record->status" />@if($record?->auto_marked)<span class="cell-sub"><i class="fas fa-fingerprint" aria-hidden="true"></i> Machine {{ $record->check_in_time?->format('h:i A') }}</span>@endif</td>
+                    <td><x-list.status :value="$record->status" />@if($record?->auto_marked)<span class="cell-sub"><i class="fas fa-fingerprint" aria-hidden="true"></i> Machine {{ $record->check_in_time?->format('h:i A') }}</span>@endif @if($record->status === 'absent' && $record->source === \App\Models\Attendance::SOURCE_AUTO_ONLINE_END)<span class="cell-sub">Did not join</span>@endif</td>
                     <td class="cell-sub">{{ $record->notes ?: '—' }}</td>
                 </tr>
             @empty

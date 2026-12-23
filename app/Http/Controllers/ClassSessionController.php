@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attendance;
 use App\Models\AuditLog;
 use App\Models\Batch;
 use App\Models\ClassSession;
@@ -400,8 +401,10 @@ class ClassSessionController extends Controller
             'url' => route('class-sessions.show', $classSession),
         ], auth()->id());
 
+        $absent = $classSession->attendances()->where('source', Attendance::SOURCE_AUTO_ONLINE_END)->where('status', 'absent')->count();
+
         return redirect()->route('class-sessions.show', $classSession)
-            ->with('success', 'Class session ended!');
+            ->with('success', 'Class session ended!'.($absent ? " {$absent} ".($absent === 1 ? 'student who did not join was' : 'students who did not join were').' marked Absent.' : ''));
     }
 
     public function markMissed(Request $request, ClassSession $classSession)

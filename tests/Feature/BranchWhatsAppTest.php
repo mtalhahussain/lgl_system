@@ -239,4 +239,27 @@ class BranchWhatsAppTest extends TestCase
         $this->workIn($this->lhr);
         $this->get('/whatsapp/usage')->assertOk()->assertSee("Islamabad's account");
     }
+
+    public function test_package_installments_use_branch_fees_and_are_reminded_only_by_their_branch(): void
+    {
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.PKG']]], 200)]);
+        config(['whatsapp.token' => 'test-token', 'whatsapp.phone_number_id' => '1234567890']);
+        Setting::where('key', 'whatsapp_reminders_enabled')->update(['value' => '1']);
+        Setting::where('key', 'whatsapp_days_before')->update(['value' => '3']);
+        $a2 = Course::create(['name' => 'German A2', 'level' => 'A2', 'total_fee' => 3000, 'teacher_per_student_amount' => 0, 'duration_weeks' => 8]);
+        \App\Models\BranchCourseFee::create(['course_id' => $a2->id, 'branch_id' => $this->lhr->id, 'total_fee' => 5000]);
+        $student = User::factory()->create(['role' => 'student', 'is_active' => true, 'phone' => '03004444444']);
+        $student->forceFill(['branch_id' => $this->lhr->id])->save();
+        // 7,000 is above the institute total (6,000) and valid only with Lahore's A2 fee.
+        $enrollment = app(\App\Services\LevelPlanService::class)->start($student->id, null, 'A2', 700000, 'package', 2, [
+            ['amount' => '4000', 'due_date' => today()->toDateString()], ['amount' => '3000', 'due_date' => today()->addDays(3)->toDateString()]], 0, 'A1');
+        $charge = $enrollment->charges()->sole();
+        $this->assertSame([$this->lhr->id, '0.00', 700000], [(int) $charge->branch_id, $enrollment->fresh()->remaining_fee, $charge->dueMinor()]);
+
+        $service = app(\App\Services\FeeReminderService::class);
+        $service->sendDue([$this->main->id, $this->isb->id]);
+        $this->assertSame(0, WhatsappMessage::where('student_id', $student->id)->count());
+        $service->sendDue([$this->lhr->id]);
+        $this->assertEqualsCanonicalizing(['before_due', 'due_today'], WhatsappMessage::where('student_id', $student->id)->pluck('kind')->all());
+    }
 }

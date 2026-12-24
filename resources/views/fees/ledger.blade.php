@@ -76,6 +76,7 @@
                                         @endforeach
                                         </tbody>
                                     </table>
+                                    @foreach($enrollment->charges as $charge)@include('partials.charge-schedule')@endforeach
                                     @if($enrollment->chargesDueMinor() > 0 && can_route('charges.pay'))<a class="link-mini" href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#charges-heading">Collect on enrollment page</a>@endif
                                 @endif
                                 @if(can_route('whatsapp.index'))

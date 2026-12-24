@@ -51,7 +51,7 @@
                         @elseif($plan->status === 'active')<x-list.status value="active" :label="$next ? 'In progress' : 'Final level'" />
                         @else<x-list.status :value="$plan->status" />@endif
                         @if($plan->cancel_reason)<span class="cell-sub">{{ $plan->cancel_reason }}</span>@endif
-                        @if($plan->status === 'cancelled' && $plan->payment_mode === 'upfront')
+                        @if($plan->status === 'cancelled' && $plan->paysWholePackage())
                             @foreach(app(\App\Services\LevelPlanService::class)->packageCharge($plan)?->refunds ?? [] as $refund)
                                 <span class="cell-sub">Refund @if(can_route('refunds.show'))<a href="{{ route('refunds.show', $refund) }}">{{ $refund->voucher_number }}</a>@else{{ $refund->voucher_number }}@endif · {{ currency_format($refund->amount) }}</span>
                             @endforeach
@@ -107,8 +107,21 @@
                                             <select class="form-select mb-2" id="installments_{{ $plan->id }}" name="installments">
                                                 @for($number = 1; $number <= 12; $number++)<option value="{{ $number }}">{{ $number === 1 ? '1 — full share due' : $number.' monthly installments' }}</option>@endfor
                                             </select>
+                                            <details class="mb-2">
+                                                <summary class="summary-sm">Custom amounts and dates</summary>
+                                                <p class="form-text">Optional; replaces the monthly choice above. Fill at least two rows totaling {{ currency_format($plan->shareFor($next)) }}. Dates may fall in the same month.</p>
+                                                @for($i = 0; $i < 12; $i++)
+                                                    <div class="mb-2">
+                                                        <label class="form-label" for="next_amount_{{ $plan->id }}_{{ $i }}">Installment {{ $i + 1 }} amount</label>
+                                                        <input class="form-control" id="next_amount_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][amount]" type="number" min="0" step="0.01">
+                                                        <label class="form-label" for="next_date_{{ $plan->id }}_{{ $i }}">Due date</label>
+                                                        <input class="form-control" id="next_date_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][due_date]" type="date" min="{{ today()->toDateString() }}">
+                                                    </div>
+                                                @endfor
+                                                <output class="d-block fw-semibold" data-schedule-total data-currency="{{ \App\Models\Setting::get('currency_code', 'PKR') }}" data-schedule-required="{{ \App\Support\Money::minor($plan->shareFor($next)) }}" hidden></output>
+                                            </details>
                                         @else
-                                            <p class="form-text">{{ $admitted->isEmpty() ? 'The full package charge is created on this first admission, for collection under Separate charges.' : 'Paid upfront: no new fee for this level.' }}</p>
+                                            <p class="form-text">{{ $admitted->isEmpty() ? 'The full package charge is created on this first admission, for collection under Separate charges.' : 'Covered by the package charge: no new fee for this level.' }}</p>
                                         @endif
                                         <button class="btn btn-primary w-100">Add to {{ $next }}</button>
                                     </form>
@@ -122,7 +135,7 @@
                                     @csrf @method('PATCH')
                                     <label class="form-label" for="cancel_reason_{{ $plan->id }}">Reason</label>
                                     <input class="form-control mb-2" id="cancel_reason_{{ $plan->id }}" name="cancel_reason" minlength="5" maxlength="500" required>
-                                    @if($plan->payment_mode === 'upfront')
+                                    @if($plan->paysWholePackage())
                                         @php
                                             $planService = app(\App\Services\LevelPlanService::class);
                                             $packageCharge = $planService->packageCharge($plan);
@@ -154,4 +167,5 @@
         </table>
     </div>
 </div>
+<template data-page-module="schedule-total"></template>
 @endsection

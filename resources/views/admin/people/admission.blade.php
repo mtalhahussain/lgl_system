@@ -96,7 +96,11 @@
             <thead><tr><th scope="col">Charge</th><th scope="col">Added</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Outstanding</th><th scope="col">Receipts</th><th scope="col"><span class="visually-hidden">Collect</span></th></tr></thead>
             <tbody>
             @foreach($enrollment->charges->sortBy('id') as $charge)
-                @php $due = $charge->dueMinor(); @endphp
+                @php
+                    $due = $charge->dueMinor();
+                    // Suggest the next unpaid package installment; any amount up to the balance is accepted.
+                    $suggested = $charge->scheduleRows()->firstWhere('outstanding', '>', 0)->outstanding ?? $due;
+                @endphp
                 <tr>
                     <td><span class="cell-main">{{ $charge->label }}</span>@if($charge->note)<span class="cell-sub">{{ $charge->note }}</span>@endif</td>
                     <td>{{ $charge->created_at?->format('d M Y') }}</td>
@@ -121,7 +125,7 @@
                                     @csrf
                                     <input type="hidden" name="submission_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                                     <label class="form-label" for="charge_amount_{{ $charge->id }}">Amount</label>
-                                    <input class="form-control mb-2" id="charge_amount_{{ $charge->id }}" name="amount" type="number" min="0.01" step="0.01" max="{{ \App\Support\Money::decimal($due) }}" value="{{ \App\Support\Money::decimal($due) }}" required>
+                                    <input class="form-control mb-2" id="charge_amount_{{ $charge->id }}" name="amount" type="number" min="0.01" step="0.01" max="{{ \App\Support\Money::decimal($due) }}" value="{{ \App\Support\Money::decimal($suggested) }}" required>
                                     <label class="form-label" for="charge_method_{{ $charge->id }}">Method</label>
                                     <select class="form-select mb-2" id="charge_method_{{ $charge->id }}" name="method">
                                         @foreach(['cash' => 'Cash', 'bank' => 'Bank', 'card' => 'Card', 'jazzcash' => 'JazzCash', 'easypaisa' => 'Easypaisa'] as $method => $label)<option value="{{ $method }}">{{ $label }}</option>@endforeach
@@ -151,6 +155,9 @@
                         @endif
                     </td>
                 </tr>
+                @if($charge->installments->isNotEmpty())
+                    <tr><td colspan="6">@include('partials.charge-schedule')</td></tr>
+                @endif
             @endforeach
             </tbody>
         </table></div>

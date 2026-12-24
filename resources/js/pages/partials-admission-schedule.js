@@ -1,3 +1,5 @@
+import { minor, renderScheduleTotal } from './schedule-total';
+
 export function init(config) {
     const paymentMode = document.getElementById('fee_mode_installments');
     const scheduleRows = document.getElementById('schedule_rows');
@@ -6,7 +8,7 @@ export function init(config) {
     const paymentPlan = document.getElementById('level_payment_plan');
     const isMultiLevel = () => form.elements.multi_level?.value === '1';
     const usesSchedule = () => isMultiLevel()
-        ? form.elements.plan_payment_mode?.value === 'per_level' : paymentMode.checked;
+        ? ['per_level', 'package'].includes(form.elements.plan_payment_mode?.value) : paymentMode.checked;
     // RadioNodeList.value is used for the admission type and package payment choices.
     function showSchedule() {
         const batch = form.elements.batch_id;
@@ -55,14 +57,13 @@ export function init(config) {
     const planPreview = document.querySelector('[data-plan-fee-preview]');
     const planLevels = planPreview ? JSON.parse(planPreview.dataset.levelOrder) : [];
     const planCatalogue = planPreview ? JSON.parse(planPreview.dataset.planCatalogue) : [];
-    const minor = value => {
-        if (!/^\d+(?:\.\d{0,2})?$/.test(String(value ?? ''))) return NaN;
-        const [whole, fraction = ''] = String(value).split('.');
-        return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
-    };
+    const scheduleTotal = scheduleRows.querySelector('[data-schedule-total]');
+    // Amount the custom installments must total, in minor units; NaN while it is not known.
+    let scheduleRequired = NaN;
     function updatePlanPreview() {
         if (!planPreview) return;
         planPreview.replaceChildren();
+        scheduleRequired = NaN;
         if (!isMultiLevel()) return;
         const fields = form.elements;
         const batch = fields.batch_id.selectedOptions[0];
@@ -108,7 +109,11 @@ export function init(config) {
         });
         if (rows.some(row => row.share <= 0)) {
             line('Increase package price so every level receives a positive share.');
+        } else if (fields.plan_payment_mode?.value === 'package') {
+            scheduleRequired = price;
+            line('Package installments must total ' + money(price) + '.');
         } else if (fields.plan_payment_mode?.value === 'per_level') {
+            scheduleRequired = rows[0].share;
             line('First-level installments (' + first + ') must total ' + money(rows[0].share) + '.');
         }
         line('Admission fee is separate and is not included in this discount.');
@@ -116,6 +121,19 @@ export function init(config) {
     form.addEventListener('input', updatePlanPreview);
     form.addEventListener('change', updatePlanPreview);
     updatePlanPreview();
+
+    function updateScheduleTotal() {
+        if (!isMultiLevel()) {
+            const fields = form.elements;
+            const fee = (fields.batch_id?.value ? fields.batch_id : fields.course_id)?.selectedOptions?.[0]?.dataset.levelFee;
+            const required = Number(fee ?? NaN) - minor(fields.discount_amount?.value || '0');
+            scheduleRequired = required >= 0 ? required : NaN;
+        }
+        renderScheduleTotal(scheduleTotal, usesSchedule() ? scheduleRequired : NaN);
+    }
+    form.addEventListener('input', updateScheduleTotal);
+    form.addEventListener('change', updateScheduleTotal);
+    updateScheduleTotal();
 
     const preview = document.querySelector('[data-fee-preview]');
     if (!preview) return;

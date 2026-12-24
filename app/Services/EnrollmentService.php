@@ -12,7 +12,7 @@ class EnrollmentService
 {
     public function details(Enrollment $enrollment): array
     {
-        $enrollment->loadMissing(['batch.course', 'feeInstallments', 'transferredToBatch', 'payments.reversal', 'refunds', 'charges.payments.reversal']);
+        $enrollment->loadMissing(['batch.course', 'feeInstallments', 'transferredToBatch', 'payments.reversal', 'refunds', 'charges.payments.reversal', 'charges.refunds', 'charges.installments']);
         $transferBatches = collect();
         if (in_array($enrollment->status, ['active', 'dropped'], true) && (can_route('enrollments.transfer') || can_route('enrollments.correct-batch'))) {
             $transferBatches = Batch::with(['teacher:id,name', 'schedules'])->withCount('activeEnrollments')

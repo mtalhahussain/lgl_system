@@ -82,6 +82,26 @@ class ChargeFollowUpTest extends TestCase
         $service->sendManual($row->fresh(), $this->admin);
     }
 
+    public function test_package_installments_are_reminded_on_their_own_dates_with_only_what_is_due(): void
+    {
+        config(['whatsapp.token' => 'test-token', 'whatsapp.phone_number_id' => '1234567890']);
+        Setting::where('key', 'whatsapp_reminders_enabled')->update(['value' => '1']);
+        Setting::where('key', 'whatsapp_days_before')->update(['value' => '3']);
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.TEST']]], 200)]);
+        $row = $this->admit(['admission_fee' => '0', 'multi_level' => 1, 'plan_target_level' => 'A2', 'plan_price' => '150', 'plan_payment_mode' => 'package',
+            'schedule' => [['amount' => '60', 'due_date' => today()->toDateString()], ['amount' => '90', 'due_date' => today()->addDays(3)->toDateString()]]]);
+        $service = app(FeeReminderService::class);
+        $this->assertSame(['sent' => 2, 'failed' => 0, 'skipped' => 0], $service->sendDue());
+        $this->assertSame(['sent' => 0, 'failed' => 0, 'skipped' => 2], $service->sendDue());
+        $amounts = \App\Models\WhatsappMessage::orderBy('id')->get()->mapWithKeys(fn ($message) => [$message->kind => $message->params[1]])->all();
+        // The upcoming reminder also carries the 60 that is already due today.
+        $this->assertEquals(['before_due' => currency_format('150.00'), 'due_today' => currency_format('60.00')], $amounts);
+
+        app(PaymentService::class)->payCharge($row->charges()->sole()->id, '60', 'cash', str_repeat('m', 20), $this->admin);
+        $manual = $service->sendManual($row->fresh(), $this->admin);
+        $this->assertSame([currency_format('90.00'), today()->addDays(3)->format('d M Y')], [$manual->params[1], $manual->params[2]]);
+    }
+
     public function test_charge_can_be_waived_or_reduced_but_not_below_paid(): void
     {
         $row = $this->admit();

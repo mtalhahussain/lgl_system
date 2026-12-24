@@ -65,12 +65,7 @@
                                     @csrf
                                     @if($plan->payment_mode === 'per_level')
                                         <p class="form-text">Amounts must total {{ currency_format($plan->shareFor($plan->from_level)) }}.</p>
-                                        @for($i = 0; $i < 12; $i++)
-                                            <label class="form-label" for="prepare_amount_{{ $plan->id }}_{{ $i }}">Installment {{ $i + 1 }} amount</label>
-                                            <input class="form-control mb-2" id="prepare_amount_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][amount]" type="number" min="0" step="0.01" @required($i < 2)>
-                                            <label class="form-label" for="prepare_date_{{ $plan->id }}_{{ $i }}">Due date</label>
-                                            <input class="form-control mb-2" id="prepare_date_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][due_date]" type="date" @required($i < 2)>
-                                        @endfor
+                                        @include('partials.installment-rows', ['amountId' => 'prepare_amount_'.$plan->id.'_', 'dateId' => 'prepare_date_'.$plan->id.'_', 'total' => \App\Support\Money::minor($plan->shareFor($plan->from_level)), 'required' => true])
                                     @endif
                                     <button class="btn btn-primary">Create fee agreement</button>
                                 </form>
@@ -94,14 +89,7 @@
                                             <p class="form-text">Fees and payments are already recorded. Assigning the batch keeps the existing agreement unchanged.</p>
                                         @elseif($plan->payment_mode === 'per_level' && $admitted->isEmpty())
                                             <p class="form-text">Enter at least two amounts and due dates totaling {{ currency_format($plan->shareFor($next)) }}. Charges are collected separately.</p>
-                                            @for($i = 0; $i < 12; $i++)
-                                                <div class="mb-2">
-                                                    <label class="form-label" for="pending_amount_{{ $plan->id }}_{{ $i }}">Installment {{ $i + 1 }} amount</label>
-                                                    <input class="form-control" id="pending_amount_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][amount]" type="number" min="0" step="0.01" @required($i < 2)>
-                                                    <label class="form-label" for="pending_date_{{ $plan->id }}_{{ $i }}">Due date</label>
-                                                    <input class="form-control" id="pending_date_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][due_date]" type="date" min="{{ today()->toDateString() }}" @required($i < 2)>
-                                                </div>
-                                            @endfor
+                                            @include('partials.installment-rows', ['amountId' => 'pending_amount_'.$plan->id.'_', 'dateId' => 'pending_date_'.$plan->id.'_', 'total' => \App\Support\Money::minor($plan->shareFor($next)), 'required' => true, 'min' => today()->toDateString()])
                                         @elseif($plan->payment_mode === 'per_level')
                                             <label class="form-label" for="installments_{{ $plan->id }}">Installments</label>
                                             <select class="form-select mb-2" id="installments_{{ $plan->id }}" name="installments">
@@ -110,15 +98,7 @@
                                             <details class="mb-2">
                                                 <summary class="summary-sm">Custom amounts and dates</summary>
                                                 <p class="form-text">Optional; replaces the monthly choice above. Fill at least two rows totaling {{ currency_format($plan->shareFor($next)) }}. Dates may fall in the same month.</p>
-                                                @for($i = 0; $i < 12; $i++)
-                                                    <div class="mb-2">
-                                                        <label class="form-label" for="next_amount_{{ $plan->id }}_{{ $i }}">Installment {{ $i + 1 }} amount</label>
-                                                        <input class="form-control" id="next_amount_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][amount]" type="number" min="0" step="0.01">
-                                                        <label class="form-label" for="next_date_{{ $plan->id }}_{{ $i }}">Due date</label>
-                                                        <input class="form-control" id="next_date_{{ $plan->id }}_{{ $i }}" name="schedule[{{ $i }}][due_date]" type="date" min="{{ today()->toDateString() }}">
-                                                    </div>
-                                                @endfor
-                                                <output class="d-block fw-semibold" data-schedule-total data-currency="{{ \App\Models\Setting::get('currency_code', 'PKR') }}" data-schedule-required="{{ \App\Support\Money::minor($plan->shareFor($next)) }}" hidden></output>
+                                                @include('partials.installment-rows', ['amountId' => 'next_amount_'.$plan->id.'_', 'dateId' => 'next_date_'.$plan->id.'_', 'total' => \App\Support\Money::minor($plan->shareFor($next)), 'min' => today()->toDateString()])
                                             </details>
                                         @else
                                             <p class="form-text">{{ $admitted->isEmpty() ? 'The full package charge is created on this first admission, for collection under Separate charges.' : 'Covered by the package charge: no new fee for this level.' }}</p>

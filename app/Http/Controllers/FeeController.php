@@ -51,11 +51,10 @@ class FeeController extends Controller
         $global = ! $student && ! $batch;
         $batches = $global ? Batch::orderBy('name')->pluck('name', 'id') : collect();
         $dueStatuses = ['due' => 'Has balance', 'overdue' => 'Overdue', 'paid' => 'Fully paid'];
-        // Enrollments with unpaid separate charges (all, or only those added before today).
-        $chargeDue = fn (string $kind) => \App\Models\EnrollmentCharge::with(['payments.reversal', 'refunds'])
-            ->when($kind === 'overdue', fn ($query) => $query->whereDate('created_at', '<', today()))->get()
-            ->filter(fn ($charge) => $charge->dueMinor() > 0)->pluck('enrollment_id')->unique()->values()->all();
-        $list = ListQuery::for(Enrollment::with(['student:id,name,email,role', 'batch:id,name,course_id', 'batch.course:id,name,level', 'feeInstallments.allocations.payment.reversal', 'charges.payments.reversal'])
+        // Enrollments with unpaid separate charges (all, or only those past their due date).
+        $chargeDue = fn (string $kind) => \App\Models\EnrollmentCharge::with(['payments.reversal', 'refunds', 'installments'])->get()
+            ->filter(fn ($charge) => ($kind === 'overdue' ? $charge->overdueMinor() : $charge->dueMinor()) > 0)->pluck('enrollment_id')->unique()->values()->all();
+        $list = ListQuery::for(Enrollment::with(['student:id,name,email,role', 'batch:id,name,course_id', 'batch.course:id,name,level', 'feeInstallments.allocations.payment.reversal', 'charges.payments.reversal', 'charges.refunds', 'charges.installments'])
             ->when($student, fn ($query) => $query->where('student_id', $student->id))
             ->when($batch, fn ($query) => $query->where('batch_id', $batch->id)), $request)
             ->search(['student.name', 'student.email'])

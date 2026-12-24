@@ -277,6 +277,67 @@ class LevelPlanTest extends TestCase
         $this->assertSame([7500, 0], [$charge->dueMinor(), $charge->refunds()->count()]);
     }
 
+    private function packageSchedule(array $amounts = ['100', '100', '100']): array
+    {
+        return array_map(fn ($amount, $index) => ['amount' => $amount, 'due_date' => today()->addDays($index * 3)->toDateString()], $amounts, array_keys($amounts));
+    }
+
+    public function test_package_installments_cover_the_whole_price_with_dates_in_one_month(): void
+    {
+        $this->register(['plan_payment_mode' => 'package', 'payment_choice_required' => '1', 'schedule' => $this->packageSchedule(['100', '100', '99.99'])])
+            ->assertSessionHasErrors(['schedule' => 'Installments total '.currency_format('299.99').' but must total '.currency_format('300.00').' ('.currency_format('0.01').' short).']);
+        $this->register(['plan_payment_mode' => 'package'])->assertSessionHasErrors('schedule');
+        $this->assertDatabaseCount('level_plans', 0);
+
+        $this->register(['plan_payment_mode' => 'package', 'payment_choice_required' => '1', 'schedule' => $this->packageSchedule()])->assertSessionHasNoErrors();
+        $plan = LevelPlan::sole();
+        $first = Enrollment::sole();
+        $charge = $first->charges()->sole();
+        $this->assertSame(['package', '0.00', '300.00', 3], [$plan->payment_mode, $first->remaining_fee, $charge->amount, $charge->installments->count()]);
+        // The column is VARCHAR(10); SQLite does not enforce it.
+        foreach (array_keys(LevelPlan::MODES) as $mode) {
+            $this->assertLessThanOrEqual(10, strlen($mode));
+        }
+
+        // A payment larger than one installment settles the earliest due dates first.
+        app(PaymentService::class)->payCharge($charge->id, '150', 'cash', str_repeat('k', 20), $this->admin);
+        $this->assertSame([0, 5000, 10000], $charge->fresh()->scheduleRows()->pluck('outstanding')->all());
+        $this->get(EnrollmentLink::detail($first))->assertOk()->assertSee('Multi-level package installments')->assertSee('value="50.00"', false);
+        $this->get('/fees')->assertOk()->assertSee('Multi-level package installments');
+
+        $this->travel(4)->days();
+        $this->assertSame([5000, 5000, 15000], [$charge->fresh()->overdueMinor(), app(\App\Services\OverviewService::class)->chargeDues()['overdue'], $charge->fresh()->dueMinor()]);
+        $this->travelBack();
+
+        $this->completeA1();
+        $this->post('/level-plans/'.$plan->id.'/next', ['batch_id' => $this->batches['A2']->id])->assertSessionHasNoErrors();
+        $second = Enrollment::whereBatchId($this->batches['A2']->id)->sole();
+        $this->assertSame(['0.00', 0], [$second->remaining_fee, $second->charges()->count()]);
+    }
+
+    public function test_package_installments_without_batch_and_cancellation_drops_the_latest_dues(): void
+    {
+        $this->register(['batch_id' => '', 'plan_payment_mode' => 'package', 'payment_choice_required' => '1', 'schedule' => $this->packageSchedule(['50', '50', '200'])])
+            ->assertSessionHasNoErrors();
+        $charge = Enrollment::sole()->charges()->sole();
+        $this->patch('/level-plans/'.LevelPlan::sole()->id.'/cancel', ['cancel_reason' => 'Changed plans'])->assertSessionHasNoErrors();
+        $this->assertSame([5000, 2500, 0], $charge->fresh()->scheduleRows()->pluck('outstanding')->all());
+        $this->get('/level-plans?status=cancelled')->assertOk()->assertSee('Full package installments');
+    }
+
+    public function test_later_level_accepts_custom_installments_for_its_share(): void
+    {
+        $this->register()->assertSessionHasNoErrors();
+        $plan = LevelPlan::sole();
+        $this->completeA1();
+        $this->get('/level-plans')->assertOk()->assertSee('Custom amounts and dates')->assertSee('data-schedule-required="7500"', false);
+        $next = fn (array $amounts) => $this->post('/level-plans/'.$plan->id.'/next', ['batch_id' => $this->batches['A2']->id, 'installments' => 1,
+            'schedule' => $this->packageSchedule($amounts) + [5 => ['amount' => '', 'due_date' => '']]]);
+        $next(['40', '40'])->assertSessionHasErrors('schedule');
+        $next(['25', '50'])->assertSessionHasNoErrors();
+        $this->assertSame(['25.00', '50.00'], Enrollment::whereBatchId($this->batches['A2']->id)->sole()->feeInstallments()->orderBy('due_date')->pluck('amount')->all());
+    }
+
     private function expectValidation(callable $call): void
     {
         try {

@@ -10,6 +10,7 @@ import { init as initLayoutsStudentNav } from './pages/layouts-student-nav';
 import { init as initLayoutsStudent } from './pages/layouts-student';
 import { init as initPartialsAdmissionSchedule } from './pages/partials-admission-schedule';
 import { init as initPartialsNotificationBell } from './pages/partials-notification-bell';
+import { init as initScheduleTotal } from './pages/schedule-total';
 import { init as initStudentDashboard } from './pages/student-dashboard';
 import { init as initTeacherDashboard } from './pages/teacher-dashboard';
 import { init as initAdminBatchesCreate } from './pages/admin-batches-create';
@@ -35,6 +36,7 @@ const modules = {
     'layouts-student': initLayoutsStudent,
     'partials-admission-schedule': initPartialsAdmissionSchedule,
     'partials-notification-bell': initPartialsNotificationBell,
+    'schedule-total': initScheduleTotal,
     'student-dashboard': initStudentDashboard,
     'teacher-dashboard': initTeacherDashboard,
     'admin-batches-create': initAdminBatchesCreate,

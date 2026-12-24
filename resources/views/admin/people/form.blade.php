@@ -205,11 +205,15 @@
                 <fieldset class="col-12 plan-only">
                     <legend class="form-label mb-2">How will the package be paid?</legend>
                     <div class="row g-2">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <input class="btn-check" type="radio" name="plan_payment_mode" id="plan_mode_per_level" value="per_level" @checked(old('plan_payment_mode') === 'per_level')>
-                            <label class="choice-card" for="plan_mode_per_level"><span class="fw-semibold d-block">Installments</span><span class="form-text">Each level's share is charged when the student joins that level, in the installments below.</span></label>
+                            <label class="choice-card" for="plan_mode_per_level"><span class="fw-semibold d-block">Level-wise installments</span><span class="form-text">Enter the first level's installments below. Each later level's share is scheduled when the student joins it.</span></label>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
+                            <input class="btn-check" type="radio" name="plan_payment_mode" id="plan_mode_package" value="package" @checked(old('plan_payment_mode') === 'package')>
+                            <label class="choice-card" for="plan_mode_package"><span class="fw-semibold d-block">Full package installments</span><span class="form-text">Enter installments for the whole package price below. Later levels add no fee.</span></label>
+                        </div>
+                        <div class="col-md-4">
                             <input class="btn-check" type="radio" name="plan_payment_mode" id="plan_mode_upfront" value="upfront" @checked($upfront)>
                             <label class="choice-card" for="plan_mode_upfront"><span class="fw-semibold d-block">Full Now</span><span class="form-text">The whole package price is one charge, collected under Separate charges. No level installments.</span></label>
                         </div>

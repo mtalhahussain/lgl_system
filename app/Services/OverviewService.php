@@ -63,20 +63,17 @@ class OverviewService
 
     /**
      * Unpaid admission fees, transfer charges and upfront plan charges, in minor units. A charge is due the day it
-     * is added and overdue from the next day.
+     * is added and overdue from the next day, unless it has its own installment due dates.
      */
     public function chargeDues($enrollmentIds = null): array
     {
-        $charges = \App\Models\EnrollmentCharge::with(['payments.reversal', 'refunds'])
+        $charges = \App\Models\EnrollmentCharge::with(['payments.reversal', 'refunds', 'installments'])
             ->whereHas('enrollment', fn ($query) => $query->where('status', '!=', 'transferred'))
             ->when($enrollmentIds !== null, fn ($query) => $query->whereIn('enrollment_id', $enrollmentIds))->get();
         $outstanding = $overdue = 0;
         foreach ($charges as $charge) {
-            $due = $charge->dueMinor();
-            $outstanding += $due;
-            if ($charge->created_at?->lt(today())) {
-                $overdue += $due;
-            }
+            $outstanding += $charge->dueMinor();
+            $overdue += $charge->overdueMinor();
         }
 
         return ['outstanding' => $outstanding, 'overdue' => $overdue, 'enrollment_ids' => $charges->filter(fn ($charge) => $charge->dueMinor() > 0)->pluck('enrollment_id')->unique()->values()->all()];

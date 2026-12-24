@@ -78,22 +78,31 @@ class FeeCalculatorService
             if ($enrollment->feeInstallments()->exists()) {
                 throw new \InvalidArgumentException('Installments already exist for this enrollment.');
             }
-            \Illuminate\Support\Facades\Validator::make(['schedule' => $schedule], [
-                'schedule' => 'required|array|min:1|max:12', 'schedule.*.amount' => 'required|decimal:0,2|min:0|max:99999999.99',
-                'schedule.*.due_date' => 'required|date_format:Y-m-d|after_or_equal:'.$enrollment->enrollment_date->toDateString(),
-            ])->validate();
             $net = \App\Support\Money::minor($enrollment->total_fee) - \App\Support\Money::minor($enrollment->discount_amount);
-            $sum = array_sum(array_map(fn ($row) => \App\Support\Money::minor((string) $row['amount']), $schedule));
-            if ($sum !== $net) {
-                throw new \InvalidArgumentException('Custom installment amounts must equal the net agreed fee.');
-            }
 
-            usort($schedule, fn ($a, $b) => $a['due_date'] <=> $b['due_date']);
-
-            return array_map(fn ($row) => FeeInstallment::create(['enrollment_id' => $enrollment->id,
-                'amount' => \App\Support\Money::decimal(\App\Support\Money::minor((string) $row['amount'])),
-                'due_date' => $row['due_date'], 'status' => 'pending']), $schedule);
+            return array_map(fn ($row) => FeeInstallment::create($row + ['enrollment_id' => $enrollment->id, 'status' => 'pending']),
+                $this->checkedSchedule($schedule, $net, $enrollment->enrollment_date));
         });
+    }
+
+    /** Validates custom installments against the exact total they must cover and returns them by due date. */
+    public function checkedSchedule(array $schedule, int $requiredMinor, \DateTimeInterface $earliest): array
+    {
+        \Illuminate\Support\Facades\Validator::make(['schedule' => $schedule], [
+            'schedule' => 'required|array|min:1|max:12', 'schedule.*.amount' => 'required|decimal:0,2|min:0|max:99999999.99',
+            'schedule.*.due_date' => 'required|date_format:Y-m-d|after_or_equal:'.$earliest->format('Y-m-d'),
+        ])->validate();
+        $rows = array_map(fn ($row) => ['amount' => \App\Support\Money::decimal(\App\Support\Money::minor((string) $row['amount'])),
+            'due_date' => $row['due_date']], array_values($schedule));
+        $sum = array_sum(array_map(fn ($row) => \App\Support\Money::minor($row['amount']), $rows));
+        if ($sum !== $requiredMinor) {
+            $format = fn (int $minor) => currency_format(\App\Support\Money::decimal($minor));
+            throw \Illuminate\Validation\ValidationException::withMessages(['schedule' => 'Installments total '.$format($sum).' but must total '
+                .$format($requiredMinor).' ('.$format(abs($requiredMinor - $sum)).($sum < $requiredMinor ? ' short' : ' too much').').']);
+        }
+        usort($rows, fn ($a, $b) => $a['due_date'] <=> $b['due_date']);
+
+        return $rows;
     }
 
     /**

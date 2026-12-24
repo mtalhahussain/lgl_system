@@ -45,6 +45,12 @@ class EnrollmentCharge extends Model
         return $this->hasMany(FeeRefund::class);
     }
 
+    /** Agreed due dates; empty when the whole charge is due on the day it is added. */
+    public function installments()
+    {
+        return $this->hasMany(ChargeInstallment::class)->orderBy('due_date')->orderBy('id');
+    }
+
     /** Amount still owed for this charge after any cancellation reduction. */
     public function payableMinor(): int
     {
@@ -78,5 +84,45 @@ class EnrollmentCharge extends Model
     public function dueMinor(): int
     {
         return max(0, $this->payableMinor() - $this->keptMinor());
+    }
+
+    /**
+     * Installments with their payable and outstanding amounts in minor units. A reduction comes off the latest
+     * installments; money kept settles the earliest first.
+     */
+    public function scheduleRows(): \Illuminate\Support\Collection
+    {
+        $payable = $this->payableMinor();
+        $kept = $this->installments->isEmpty() ? 0 : max(0, $this->keptMinor());
+
+        return $this->installments->map(function (ChargeInstallment $row) use (&$payable, &$kept) {
+            $amount = min(Money::minor($row->amount), $payable);
+            $paid = min($amount, $kept);
+            $payable -= $amount;
+            $kept -= $paid;
+
+            return (object) ['id' => $row->id, 'due_date' => $row->due_date, 'payable' => $amount, 'outstanding' => $amount - $paid];
+        })->toBase();
+    }
+
+    /** Unpaid amount whose due date is before today; an unscheduled charge is due on the day it is added. */
+    public function overdueMinor(): int
+    {
+        return $this->unpaidDueBefore(today());
+    }
+
+    /** Unpaid amount due today or earlier. */
+    public function dueNowMinor(): int
+    {
+        return $this->installments->isEmpty() ? $this->dueMinor() : $this->unpaidDueBefore(today()->addDay());
+    }
+
+    private function unpaidDueBefore(\DateTimeInterface $date): int
+    {
+        if ($this->installments->isEmpty()) {
+            return $this->created_at?->lt($date) ? $this->dueMinor() : 0;
+        }
+
+        return $this->scheduleRows()->filter(fn ($row) => $row->due_date->lt($date))->sum('outstanding');
     }
 }

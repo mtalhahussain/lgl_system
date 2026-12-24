@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Batch;
+use App\Models\ChargeInstallment;
 use App\Models\Enrollment;
 use App\Models\FeeInstallment;
 use App\Models\Setting;
@@ -75,6 +76,18 @@ class FeeReminderService
                 $message = $this->deliver($installment, $kind, "{$kind}:{$installment->id}", null);
                 $totals[$message ? ($message->status === 'sent' ? 'sent' : 'failed') : 'skipped']++;
             }
+            $scheduled = ChargeInstallment::whereDate('due_date', $date->toDateString())
+                ->whereHas('charge.enrollment', fn ($query) => $query->whereIn('status', ['active', 'completed'])
+                    ->whereHas('student', fn ($student) => $student->where('is_active', true)))
+                ->with(['charge.enrollment.student', 'charge.enrollment.batch'])->orderBy('id')->get();
+            foreach ($scheduled as $installment) {
+                $row = $installment->charge->scheduleRows()->firstWhere('id', $installment->id);
+                if ($row->outstanding === 0) {
+                    continue;
+                }
+                $message = $this->deliverCharges($installment->charge->enrollment, $row, $kind, "{$kind}:charge:{$installment->id}", null);
+                $totals[$message ? ($message->status === 'sent' ? 'sent' : 'failed') : 'skipped']++;
+            }
         }
 
         return $totals;
@@ -86,7 +99,8 @@ class FeeReminderService
         abort_unless($actor->isAdmin() && $actor->is_active, 403);
         $installment = FeeInstallment::outstanding()->where('enrollment_id', $enrollment->id)->orderBy('due_date')->orderBy('id')
             ->with(['enrollment.student', 'enrollment.batch.course'])->first();
-        $charges = $enrollment->charges()->with(['payments.reversal', 'refunds'])->get()->sum(fn ($charge) => $charge->dueMinor());
+        $rows = $enrollment->charges()->with(['payments.reversal', 'refunds', 'installments'])->get();
+        $charges = $rows->sum(fn ($charge) => $charge->dueMinor());
         if ((! $installment && $charges === 0) || $enrollment->status === 'transferred') {
             throw ValidationException::withMessages(['whatsapp' => 'This enrollment has no unpaid installment or charge.']);
         }
@@ -95,11 +109,11 @@ class FeeReminderService
             throw ValidationException::withMessages(['whatsapp' => 'A reminder for this balance was already sent in the last 24 hours.']);
         }
         if (! $installment) {
-            // Only separate charges are unpaid: they are due now.
-            $enrollment->loadMissing(['student', 'batch']);
-            $params = self::bodyParams($enrollment->student->name, Money::decimal($charges), today(), $enrollment->batch);
+            // Only separate charges are unpaid: what is due now, else the next package installment.
+            $next = $rows->sum(fn ($charge) => $charge->dueNowMinor()) > 0 ? null
+                : $rows->flatMap(fn ($charge) => $charge->scheduleRows())->where('outstanding', '>', 0)->sortBy('due_date')->first();
 
-            return $this->send($enrollment->student_id, $enrollment->id, null, 'manual', null, $enrollment->student->phone, $params, $actor);
+            return $this->deliverCharges($enrollment, $next, 'manual', null, $actor);
         }
 
         return $this->deliver($installment, 'manual', null, $actor);
@@ -120,12 +134,28 @@ class FeeReminderService
         $enrollment = $installment->enrollment;
         $student = $enrollment->student;
         $batch = $enrollment->batch;
-        // Unpaid admission, transfer or package charges are due already, so they are added to the reminded amount.
-        $charges = $enrollment->charges()->with(['payments.reversal', 'refunds'])->get()->sum(fn ($charge) => $charge->dueMinor());
+        // Unpaid admission, transfer or package charges that are due already are added to the reminded amount.
+        $charges = $this->chargesDueNow($enrollment);
         $amount = Money::decimal(Money::minor((string) $installment->outstanding_amount) + $charges);
         $params = self::bodyParams($student->name, $amount, $installment->due_date, $batch);
 
         return $this->send($student->id, $enrollment->id, $installment->id, $kind, $key, $student->phone, $params, $actor);
+    }
+
+    /** Reminds about separate charges due now plus, when given, one upcoming package installment. */
+    private function deliverCharges(Enrollment $enrollment, ?object $row, string $kind, ?string $key, ?User $actor): ?WhatsappMessage
+    {
+        $enrollment->loadMissing(['student', 'batch']);
+        $upcoming = $row && $row->due_date->gt(today()) ? $row->outstanding : 0;
+        $params = self::bodyParams($enrollment->student->name, Money::decimal($this->chargesDueNow($enrollment) + $upcoming),
+            $row->due_date ?? today(), $enrollment->batch);
+
+        return $this->send($enrollment->student_id, $enrollment->id, null, $kind, $key, $enrollment->student->phone, $params, $actor);
+    }
+
+    private function chargesDueNow(Enrollment $enrollment): int
+    {
+        return $enrollment->charges()->with(['payments.reversal', 'refunds', 'installments'])->get()->sum(fn ($charge) => $charge->dueNowMinor());
     }
 
     private function send(?int $studentId, ?int $enrollmentId, ?int $installmentId, string $kind, ?string $key,

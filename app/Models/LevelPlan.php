@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class LevelPlan extends Model
 {
-    public const MODES = ['per_level' => 'Pay per level', 'upfront' => 'Full price upfront'];
+    public const MODES = ['per_level' => 'Pay per level', 'package' => 'Full package installments', 'upfront' => 'Full price upfront'];
 
     public const STATUSES = ['active' => 'Active', 'completed' => 'Completed', 'cancelled' => 'Cancelled'];
 
@@ -20,6 +20,12 @@ class LevelPlan extends Model
     protected function casts(): array
     {
         return ['price' => 'decimal:2', 'pending_admission_fee' => 'decimal:2', 'shares' => 'array', 'cancelled_at' => 'datetime'];
+    }
+
+    /** The whole package is one charge (paid at once or in installments), so later levels add no fee. */
+    public function paysWholePackage(): bool
+    {
+        return $this->payment_mode !== 'per_level';
     }
 
     public function student()

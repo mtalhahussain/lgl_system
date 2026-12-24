@@ -72,6 +72,10 @@ class LevelPlanService
                 $left -= $share;
                 $shares[$level] = ['course_id' => $courses[$level]->id, 'normal_fee' => Money::decimal($fee), 'share' => Money::decimal($share)];
             }
+            $wholePackage = $mode !== 'per_level';
+            if ($mode === 'package' && count($schedule ?? []) < 2) {
+                throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates.']);
+            }
             $plan = LevelPlan::create(['student_id' => $studentId, 'course_name' => $firstCourse->name,
                 'from_level' => $firstCourse->level, 'to_level' => $targetLevel, 'price' => Money::decimal($priceMinor),
                 'payment_mode' => $mode, 'shares' => $shares, 'status' => 'active',
@@ -84,13 +88,12 @@ class LevelPlanService
                     throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates.']);
                 }
                 $enrollment = $this->enrollments->createUnassigned($studentId, $firstCourse->id,
-                    $mode === 'upfront' ? Money::minor($firstCourse->total_fee) : Money::minor($firstCourse->total_fee) - $share,
-                    $mode === 'upfront' ? null : $schedule, $admissionMinor);
+                    $wholePackage ? Money::minor($firstCourse->total_fee) : Money::minor($firstCourse->total_fee) - $share,
+                    $wholePackage ? null : $schedule, $admissionMinor);
                 $enrollment->update(['level_plan_id' => $plan->id]);
             }
-            if ($enrollment && $mode === 'upfront') {
-                EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'plan', 'amount' => $plan->price,
-                    'note' => $plan->label, 'created_by' => auth()->id(), 'created_at' => now()]);
+            if ($plan->paysWholePackage()) {
+                $this->createPackageCharge($plan, $enrollment, $schedule);
             }
             AuditLog::create(['actor_id' => auth()->id(), 'action' => 'level_plan.created', 'subject_type' => 'level_plan',
                 'subject_id' => $plan->id, 'changes' => ['price' => $plan->price, 'payment_mode' => $mode, 'shares' => $shares,
@@ -111,14 +114,13 @@ class LevelPlanService
                 throw ValidationException::withMessages(['schedule' => 'Enter at least two installment amounts and due dates.']);
             }
             $course = Course::where('is_active', true)->findOrFail($plan->shares[$plan->from_level]['course_id']);
-            $upfront = $plan->payment_mode === 'upfront';
+            $wholePackage = $plan->paysWholePackage();
             $enrollment = $this->enrollments->createUnassigned($plan->student_id, $course->id,
-                $upfront ? Money::minor($course->total_fee) : Money::minor($course->total_fee) - Money::minor($plan->shareFor($plan->from_level)),
-                $upfront ? null : $schedule, Money::minor($plan->pending_admission_fee));
+                $wholePackage ? Money::minor($course->total_fee) : Money::minor($course->total_fee) - Money::minor($plan->shareFor($plan->from_level)),
+                $wholePackage ? null : $schedule, Money::minor($plan->pending_admission_fee));
             $enrollment->update(['level_plan_id' => $plan->id]);
-            if ($upfront) {
-                EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'plan', 'amount' => $plan->price,
-                    'note' => $plan->label, 'created_by' => auth()->id(), 'created_at' => now()]);
+            if ($wholePackage) {
+                $this->createPackageCharge($plan, $enrollment, $schedule);
             }
             $plan->update(['pending_admission_fee' => '0.00']);
             AuditLog::create(['actor_id' => auth()->id(), 'action' => 'level_plan.fees_prepared', 'subject_type' => 'level_plan',
@@ -146,9 +148,8 @@ class LevelPlanService
             }
             $enrollment = $this->admit($plan, $batchId, $schedule ? count($schedule) : $installments, $schedule,
                 $first ? Money::minor($plan->pending_admission_fee) : 0);
-            if ($first && $plan->payment_mode === 'upfront') {
-                EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'plan', 'amount' => $plan->price,
-                    'note' => $plan->label, 'created_by' => auth()->id(), 'created_at' => now()]);
+            if ($first && $plan->paysWholePackage()) {
+                $this->createPackageCharge($plan, $enrollment, $schedule);
             }
             if ($first) {
                 $plan->update(['pending_admission_fee' => '0.00']);
@@ -160,10 +161,24 @@ class LevelPlanService
         }, 3);
     }
 
-    /** The upfront package charge of a plan, if any. */
+    /** One charge for the whole package; with package installments its agreed due dates are stored beside it. */
+    private function createPackageCharge(LevelPlan $plan, Enrollment $enrollment, ?array $schedule): EnrollmentCharge
+    {
+        $charge = EnrollmentCharge::create(['enrollment_id' => $enrollment->id, 'type' => 'plan', 'amount' => $plan->price,
+            'note' => $plan->label, 'created_by' => auth()->id(), 'created_at' => now()]);
+        if ($plan->payment_mode === 'package') {
+            foreach (app(FeeCalculatorService::class)->checkedSchedule($schedule ?? [], Money::minor($plan->price), today()) as $row) {
+                $charge->installments()->create($row + ['created_at' => now()]);
+            }
+        }
+
+        return $charge;
+    }
+
+    /** The whole-package charge of a plan, if any. */
     public function packageCharge(LevelPlan $plan): ?EnrollmentCharge
     {
-        return $plan->payment_mode === 'upfront'
+        return $plan->paysWholePackage()
             ? EnrollmentCharge::with(['payments.reversal', 'refunds'])->where('type', 'plan')
                 ->whereIn('enrollment_id', $plan->enrollments()->pluck('id'))->first()
             : null;
@@ -229,7 +244,7 @@ class LevelPlanService
                             'currency_code' => Setting::get('currency_code', 'PKR'), 'timezone' => config('app.timezone')]]);
                 }
             } elseif ($refundMinor > 0) {
-                throw ValidationException::withMessages(['refund_amount' => 'Only upfront plans have a package payment to refund.']);
+                throw ValidationException::withMessages(['refund_amount' => 'Only whole-package plans have a package payment to refund.']);
             }
             $plan->update(['status' => 'cancelled', 'cancel_reason' => $reason, 'cancelled_at' => now()]);
             AuditLog::create(['actor_id' => auth()->id(), 'action' => 'level_plan.cancelled', 'subject_type' => 'level_plan',
@@ -270,14 +285,14 @@ class LevelPlanService
         }
         $gross = Money::minor($batch->course->total_fee);
         $share = Money::minor($plan->shareFor($level));
-        $upfront = $plan->payment_mode === 'upfront';
-        if (! $upfront && $share > $gross) {
+        $wholePackage = $plan->paysWholePackage();
+        if (! $wholePackage && $share > $gross) {
             throw ValidationException::withMessages(['batch_id' => "The {$level} level fee is now below this plan's share. Update the level fee first."]);
         }
         try {
-            // Upfront plans are paid through one package charge, so each level agreement is fully discounted.
-            $enrollment = $this->enrollments->enrollStudent($plan->student_id, $batch->id, 0, $upfront ? 1 : $installments,
-                $upfront ? null : $schedule, $upfront ? $gross : $gross - $share, null, $admissionMinor);
+            // Whole-package plans are paid through one package charge, so each level agreement is fully discounted.
+            $enrollment = $this->enrollments->enrollStudent($plan->student_id, $batch->id, 0, $wholePackage ? 1 : $installments,
+                $wholePackage ? null : $schedule, $wholePackage ? $gross : $gross - $share, null, $admissionMinor);
         } catch (\InvalidArgumentException $exception) {
             throw ValidationException::withMessages(['batch_id' => $exception->getMessage()]);
         }

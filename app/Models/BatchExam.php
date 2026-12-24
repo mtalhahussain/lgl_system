@@ -44,6 +44,25 @@ class BatchExam extends Model
         return in_array($this->pass_rule, ['overall', 'both'], true);
     }
 
+    /** Whether a single module's passing marks can change the final result. */
+    public function usesModulePass(): bool
+    {
+        return in_array($this->pass_rule, ['each_module', 'both'], true);
+    }
+
+    /** What a student needs to pass, in plain words. */
+    public function passRequirement(): string
+    {
+        $percent = rtrim(rtrim((string) $this->pass_percent, '0'), '.');
+
+        return match ($this->pass_rule) {
+            'overall' => "At least {$percent}% in total",
+            'both' => "Pass every module and get at least {$percent}% in total",
+            'none' => 'Marks only, no pass or fail',
+            default => 'Pass every module',
+        };
+    }
+
     public function passRuleLabel(): string
     {
         $percent = rtrim(rtrim((string) $this->pass_percent, '0'), '.');

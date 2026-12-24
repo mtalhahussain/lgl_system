@@ -93,13 +93,17 @@
                     @error('total_max_marks')<div class="invalid-feedback">{{ $message }}</div>@enderror
                 </div>
             </div>
-            <p class="form-text" data-rule-help>Goethe style: A1/A2 pass on the overall percentage; B1 and above require every module. Use Total only for a quick class quiz.</p>
+            <div class="exam-rule-help" aria-live="polite">
+                <strong>How a student passes</strong>
+                <p class="mb-0" data-rule-help>A1/A2 normally use the overall percentage; B1 and above normally require every module.</p>
+                <p class="exam-rule-warning mb-0" data-rule-warning hidden></p>
+            </div>
             @error('sections')<div class="text-danger small" role="alert">{{ $message }}</div>@enderror
             <div data-module-marks>
-            <p class="form-section-note" id="section-marks-help" data-skill-help>Select one or more skills. Final exams require all four.</p>
+            <p class="form-section-note" id="section-marks-help" data-skill-help>Select one or more modules. Final exams require all four.</p>
             <div class="table-responsive">
                 <table class="table exam-section-table" aria-describedby="section-marks-help">
-                    <thead><tr><th scope="col">Language skill</th><th scope="col">Max marks</th><th scope="col">Passing marks</th></tr></thead>
+                    <thead><tr><th scope="col">Module</th><th scope="col">Max marks</th><th scope="col">Passing marks<span class="exam-section-skill" data-passing-note hidden>Not used for the final result with this pass rule</span></th></tr></thead>
                     <tbody>
                     @foreach($sections as $i => $s)
                         <tr>

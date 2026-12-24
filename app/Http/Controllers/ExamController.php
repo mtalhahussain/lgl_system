@@ -334,7 +334,7 @@ class ExamController extends Controller
         ]);
 
         if ($data['type'] === 'final' && $total) {
-            throw ValidationException::withMessages(['marks_mode' => 'Final exams are marked per module (all four skills).']);
+            throw ValidationException::withMessages(['marks_mode' => 'Final exams are marked per module (all four modules).']);
         }
         if ($data['type'] === 'final' && $data['pass_rule'] === 'none') {
             throw ValidationException::withMessages(['pass_rule' => 'A final exam needs a pass rule.']);

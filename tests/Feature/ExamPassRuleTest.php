@@ -107,6 +107,34 @@ class ExamPassRuleTest extends TestCase
         $this->assertTrue($this->grade($exam, $good, [18, 18, 18, 18])->overall_passed);
     }
 
+    public function test_results_explain_the_outcome_to_admin_and_student(): void
+    {
+        $batch = $this->batch('B1');
+        $student = $this->enroll($batch);
+        $admin = $this->admin();
+        $this->actingAs($admin)->post('/exams', $this->modulePayload($batch, ['pass_rule' => 'both', 'pass_percent' => 70]));
+        $both = BatchExam::sole();
+        $this->assertSame('Below passing marks in Lesen and Sprechen. Total is below the required 70%.',
+            $this->grade($both, $student, [15, 14, 15, 10])->failReason());
+        $this->get(route('exams.show', $both))->assertOk()->assertSee('border-danger');
+        $this->assertSame('Total is below the required 70%.', $this->grade($both, $student, [15, 15, 15, 15])->failReason());
+        $this->get(route('exams.show', $both))->assertOk()->assertSee('pass 15 of 25')->assertDontSee('border-danger')->assertSee('Total is below the required 70%.');
+        $this->actingAs($student)->get('/student/results')->assertOk()->assertSee('Total is below the required 70%.')
+            ->assertSee('To pass: Pass every module and get at least 70% in total.')->assertSee('Needed');
+    }
+
+    public function test_overall_rule_does_not_show_a_module_fail_beside_a_pass(): void
+    {
+        $batch = $this->batch();
+        $student = $this->enroll($batch);
+        $this->actingAs($this->admin())->post('/exams', $this->modulePayload($batch, ['pass_rule' => 'overall', 'pass_percent' => 60]));
+        $exam = BatchExam::sole();
+        $this->assertNull($this->grade($exam, $student, [25, 25, 20, 10])->failReason());
+        $this->get(route('exams.show', $exam))->assertOk()->assertSee('out of 25')->assertDontSee('border-danger');
+        $this->actingAs($student)->get('/student/results')->assertOk()->assertSee('80 / 100 (80%)')
+            ->assertSee('>Passed</span>', false)->assertDontSee('>Fail</span>', false)->assertDontSee('Needed');
+    }
+
     public function test_total_only_quiz_with_overall_rule(): void
     {
         $batch = $this->batch();

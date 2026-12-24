@@ -68,6 +68,32 @@ class StudentExamResult extends Model
             'percent' => $max > 0 ? round($obtained * 100 / $max, 1) : null];
     }
 
+    /** Why the result is a fail, in plain words; null unless failed. */
+    public function failReason(): ?string
+    {
+        if ($this->overall_passed !== false) {
+            return null;
+        }
+        $exam = $this->batchExam;
+        $reasons = [];
+        if ($exam->usesModulePass()) {
+            $marks = $this->sectionMarks->keyBy('exam_section_id');
+            $failed = $exam->sections->reject(fn ($section) => $marks->get($section->id)?->passed)->pluck('name');
+            if ($failed->isNotEmpty()) {
+                $reasons[] = 'Below passing marks in '.$failed->join(', ', ' and ').'.';
+            }
+        }
+        if ($exam->usesOverallPercent()) {
+            $totals = $this->totals();
+            $required = (int) round((float) $exam->pass_percent * 100);
+            if ((int) round($totals['obtained'] * 100) * 10000 < $required * (int) round($totals['max'] * 100)) {
+                $reasons[] = 'Total is below the required '.rtrim(rtrim((string) $exam->pass_percent, '0'), '.').'%.';
+            }
+        }
+
+        return $reasons ? implode(' ', $reasons) : null;
+    }
+
     public function outcomeLabel(): string
     {
         return match ($this->overall_passed) {

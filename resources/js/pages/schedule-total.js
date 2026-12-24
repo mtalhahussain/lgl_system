@@ -20,8 +20,53 @@ export function renderScheduleTotal(output, required) {
     output.classList.toggle('text-danger', left < 0);
 }
 
+/** "+" shows the next blank installment row; "−" clears a row and moves it to the end. Two rows always stay. */
+export function initInstallmentRows(root) {
+    const all = () => [...root.querySelectorAll('[data-installment-row]')];
+    const fields = row => [...row.querySelectorAll('input[name]')];
+    const add = root.querySelector('[data-installment-add]');
+    const refresh = () => {
+        const rows = all();
+        const shown = rows.filter(row => !row.hidden).length;
+        rows.forEach((row, index) => {
+            row.querySelector('[data-installment-number]').textContent = index + 1;
+            const remove = row.querySelector('[data-installment-remove]');
+            remove.hidden = shown <= 2;
+            remove.setAttribute('aria-label', 'Remove installment ' + (index + 1));
+        });
+        add.hidden = shown >= rows.length;
+    };
+    add.addEventListener('click', () => {
+        const row = all().find(item => item.hidden);
+        if (!row) return;
+        row.hidden = false;
+        refresh();
+        fields(row)[0].focus();
+    });
+    root.addEventListener('click', event => {
+        const row = event.target.closest('[data-installment-remove]')?.closest('[data-installment-row]');
+        if (!row || all().filter(item => !item.hidden).length <= 2) return;
+        const required = fields(all()[0]).some(input => input.required);
+        fields(row).forEach(input => {
+            // Date inputs are managed by flatpickr, which also owns the visible text.
+            if (input._flatpickr) input._flatpickr.clear();
+            else input.value = '';
+            input.setCustomValidity('');
+        });
+        row.querySelectorAll('.text-danger').forEach(message => message.remove());
+        row.hidden = true;
+        all().at(-1).after(row);
+        all().forEach((item, index) => fields(item).forEach(input => { input.required = required && index < 2; }));
+        refresh();
+        add.focus();
+        root.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    refresh();
+}
+
 /** Forms whose required total is already known (next level of a multi-level plan). */
 export function init() {
+    document.querySelectorAll('[data-installment-rows]').forEach(initInstallmentRows);
     document.querySelectorAll('[data-schedule-total][data-schedule-required]').forEach(output => {
         const update = () => renderScheduleTotal(output, Number(output.dataset.scheduleRequired));
         output.closest('form').addEventListener('input', update);

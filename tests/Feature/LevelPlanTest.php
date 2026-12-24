@@ -330,7 +330,7 @@ class LevelPlanTest extends TestCase
         $this->register()->assertSessionHasNoErrors();
         $plan = LevelPlan::sole();
         $this->completeA1();
-        $this->get('/level-plans')->assertOk()->assertSee('Custom amounts and dates')->assertSee('data-schedule-required="7500"', false);
+        $this->get('/level-plans')->assertOk()->assertSee('Custom amounts and dates')->assertSee('data-schedule-required="7500"', false)->assertSee('+ Add installment');
         $next = fn (array $amounts) => $this->post('/level-plans/'.$plan->id.'/next', ['batch_id' => $this->batches['A2']->id, 'installments' => 1,
             'schedule' => $this->packageSchedule($amounts) + [5 => ['amount' => '', 'due_date' => '']]]);
         $next(['40', '40'])->assertSessionHasErrors('schedule');

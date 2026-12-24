@@ -1,10 +1,11 @@
-import { minor, renderScheduleTotal } from './schedule-total';
+import { initInstallmentRows, minor, renderScheduleTotal } from './schedule-total';
 
 export function init(config) {
     const paymentMode = document.getElementById('fee_mode_installments');
     const scheduleRows = document.getElementById('schedule_rows');
     if (!paymentMode || !scheduleRows) return;
     const form = paymentMode.form;
+    scheduleRows.querySelectorAll('[data-installment-rows]').forEach(initInstallmentRows);
     const paymentPlan = document.getElementById('level_payment_plan');
     const isMultiLevel = () => form.elements.multi_level?.value === '1';
     const usesSchedule = () => isMultiLevel()
@@ -38,9 +39,12 @@ export function init(config) {
         const enabled = usesSchedule();
         scheduleRows.hidden = !usesSchedule();
 
-        scheduleRows.querySelectorAll('input').forEach((input, index) => {
-            input.disabled = !enabled;
-            input.required = enabled && index < 4;
+        // Only the submitted inputs: the date picker copies their state to its visible field.
+        scheduleRows.querySelectorAll('[data-installment-row]').forEach((row, index) => {
+            row.querySelectorAll('input[name]').forEach(input => {
+                input.disabled = !enabled;
+                input.required = enabled && index < 2;
+            });
         });
         paymentMode.setAttribute('aria-expanded', String(enabled));
     }

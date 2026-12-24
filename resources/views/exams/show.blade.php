@@ -11,6 +11,7 @@
 
 <section class="panel pad-compact">
     <div>{{ $exam->batch->name }} &middot; Level {{ $exam->batch->course->level }} &middot; {{ $exam->exam_date->format('d M Y') }} &middot; {{ \App\Models\BatchExam::TYPES[$exam->type] ?? ucfirst($exam->type) }} &middot; Pass rule: {{ $exam->passRuleLabel() }}</div>
+    <div class="form-text">To pass: {{ $exam->passRequirement() }}.</div>
 </section>
 
 @if(can_route('exams.materials.file'))
@@ -36,10 +37,10 @@
         <thead><tr>
             <th scope="col">Student</th>
             @foreach($exam->sections as $section)
-                <th scope="col">{{ $section->name }}<span class="cell-sub">pass {{ rtrim(rtrim($section->passing_marks, '0'), '.') }}/{{ rtrim(rtrim($section->max_marks, '0'), '.') }}</span></th>
+                <th scope="col">{{ $section->name }}<span class="cell-sub">@if($exam->usesModulePass())pass {{ rtrim(rtrim($section->passing_marks, '0'), '.') }} of {{ rtrim(rtrim($section->max_marks, '0'), '.') }}@else out of {{ rtrim(rtrim($section->max_marks, '0'), '.') }}@endif</span></th>
             @endforeach
             <th scope="col">Total</th>
-            <th scope="col">Overall</th>
+            <th scope="col">Result</th>
             <th scope="col" class="d-print-none">&nbsp;</th>
         </tr></thead>
         <tbody>
@@ -49,10 +50,10 @@
                 <td class="cell-main">{{ $student->name }}<span class="cell-sub">{{ $student->student_id }}</span></td>
                 @foreach($exam->sections as $section)
                     @php $m = $marks?->get($section->id); @endphp
-                    <td><input class="form-control form-control-sm" type="number" step="0.01" min="0" max="{{ $section->max_marks }}"
+                    <td><input type="number" step="0.01" min="0" max="{{ $section->max_marks }}"
                                form="res-{{ $student->id }}" name="marks[{{ $section->id }}]" value="{{ $m?->marks_obtained }}"
-                               aria-label="{{ $student->name }} ({{ $student->student_id }}) – {{ $section->name }} marks" class="w-5-5rem"
-                               @class(['is-invalid' => $m && ! $m->passed])></td>
+                               aria-label="{{ $student->name }} ({{ $student->student_id }}) – {{ $section->name }} marks"
+                               @class(['form-control form-control-sm w-5-5rem', 'border-danger text-danger' => $exam->usesModulePass() && $m && ! $m->passed])></td>
                 @endforeach
                 <td class="text-nowrap">
                     @if($result)
@@ -65,6 +66,7 @@
                 <td>
                     @if($result)
                         <span class="badge {{ $result->outcomeBadge() }}">{{ $result->outcomeLabel() }}</span>
+                        @if($reason = $result->failReason())<span class="cell-sub">{{ $reason }}</span>@endif
                     @else
                         <span class="text-muted">—</span>
                     @endif

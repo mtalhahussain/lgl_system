@@ -9,7 +9,7 @@ export function init(config) {
     const paymentPlan = document.getElementById('level_payment_plan');
     const isMultiLevel = () => form.elements.multi_level?.value === '1';
     const usesSchedule = () => isMultiLevel()
-        ? ['per_level', 'package'].includes(form.elements.plan_payment_mode?.value) : paymentMode.checked;
+        ? form.elements.plan_payment_mode?.value === 'package' : paymentMode.checked;
     // RadioNodeList.value is used for the admission type and package payment choices.
     function showSchedule() {
         const batch = form.elements.batch_id;
@@ -115,10 +115,7 @@ export function init(config) {
             line('Increase package price so every level receives a positive share.');
         } else if (fields.plan_payment_mode?.value === 'package') {
             scheduleRequired = price;
-            line('Package installments must total ' + money(price) + '.');
-        } else if (fields.plan_payment_mode?.value === 'per_level') {
-            scheduleRequired = rows[0].share;
-            line('First-level installments (' + first + ') must total ' + money(rows[0].share) + '.');
+            line('Installments must total ' + money(price) + '.');
         }
         line('Admission fee is separate and is not included in this discount.');
     }

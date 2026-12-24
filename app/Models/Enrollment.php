@@ -101,6 +101,32 @@ class Enrollment extends Model
         return $this->charges->sum(fn ($charge) => $charge->dueMinor());
     }
 
+    /**
+     * Fee ledger amounts in minor units: the level fee plus any multi-level package charge. Admission fees and
+     * transfer charges stay apart as other_due.
+     */
+    public function ledgerTotals(): array
+    {
+        [$package, $other] = $this->charges->partition(fn ($charge) => $charge->type === 'plan');
+
+        return [
+            'net' => max(0, $this->payableMinor()) + $package->sum(fn ($charge) => $charge->payableMinor()),
+            'paid' => \App\Support\Money::minor($this->net_paid) + $package->sum(fn ($charge) => max(0, $charge->keptMinor())),
+            'refunded' => \App\Support\Money::minor($this->refunded_amount ?? '0') + $package->sum(fn ($charge) => $charge->refundedMinor()),
+            'outstanding' => \App\Support\Money::minor($this->remaining_fee)
+                + ($this->status === 'transferred' ? 0 : $package->sum(fn ($charge) => $charge->dueMinor())),
+            'other_due' => $other->sum(fn ($charge) => $charge->dueMinor()),
+            'has_package' => $package->isNotEmpty(),
+        ];
+    }
+
+    /** Earliest unpaid due date across level installments and separate charges. */
+    public function nextDueDate(): ?\DateTimeInterface
+    {
+        return $this->feeInstallments->filter(fn ($row) => \App\Support\Money::minor($row->outstanding_amount) > 0)->pluck('due_date')
+            ->concat($this->charges->map->nextDueDate())->filter()->sort()->first();
+    }
+
     /** Level fee refunds only; charge refunds belong to their charge. */
     public function refunds()
     {

@@ -25,17 +25,21 @@
                 @php
                     $installments = $enrollment->feeInstallments->sortBy('due_date');
                     $open = $installments->filter(fn ($row) => \App\Support\Money::minor($row->outstanding_amount) > 0);
-                    $next = $open->first();
-                    $state = $installments->isEmpty() ? 'no schedule' : ($open->isEmpty() ? 'paid' : ($open->contains(fn ($row) => $row->due_date->lt(today())) ? 'overdue' : 'due'));
-                    $net = \App\Support\Money::decimal(max(0, $enrollment->payableMinor()));
+                    // Separate charges (admission fee, multi-level package) count towards the status and next due date.
+                    $chargesDue = $enrollment->chargesDueMinor();
+                    $levelDue = \App\Support\Money::minor($enrollment->remaining_fee);
+                    $nextDue = $enrollment->nextDueDate();
+                    $overdue = $open->contains(fn ($row) => $row->due_date->lt(today())) || $enrollment->charges->contains(fn ($charge) => $charge->overdueMinor() > 0);
+                    $state = $overdue ? 'overdue' : ($open->isNotEmpty() || $chargesDue > 0 ? 'due' : ($installments->isEmpty() ? 'no schedule' : 'paid'));
+                    $totals = $enrollment->ledgerTotals();
                     $detailId = 'ledger_detail_'.$enrollment->id;
                 @endphp
                 <tr>
-                    <td><span class="cell-main">{{ $enrollment->student->name }}</span><span class="cell-sub">{{ $enrollment->student->student_id }}</span><span class="cell-sub">{{ $enrollment->batch->name }}@if($enrollment->batch->course?->level) ({{ $enrollment->batch->course?->level }})@endif · {{ $enrollment->status }}@if(\App\Support\Money::minor($enrollment->discount_amount) > 0) · {{ currency_format($enrollment->discount_amount) }} off @endif</span></td>
-                    <td class="num">{{ currency_format($net) }}</td>
-                    <td class="num">{{ currency_format($enrollment->net_paid) }}@if(\App\Support\Money::minor($enrollment->refunded_amount ?? '0') > 0)<span class="cell-sub">after {{ currency_format($enrollment->refunded_amount) }} refund</span>@endif</td>
-                    <td class="num"><strong>{{ currency_format($enrollment->remaining_fee) }}</strong>@if($enrollment->chargesDueMinor() > 0)<span class="cell-sub">+ {{ currency_format(\App\Support\Money::decimal($enrollment->chargesDueMinor())) }} charges</span>@endif</td>
-                    <td>{{ $next?->due_date->format('d M Y') ?? '—' }}</td>
+                    <td><span class="cell-main">{{ $enrollment->student->name }}</span><span class="cell-sub">{{ $enrollment->student->student_id }}</span><span class="cell-sub">{{ $enrollment->batch->name }}@if($enrollment->batch->course?->level) ({{ $enrollment->batch->course?->level }})@endif · {{ $enrollment->status }}@if($totals['has_package']) · Multi-level package @elseif(\App\Support\Money::minor($enrollment->discount_amount) > 0) · {{ currency_format($enrollment->discount_amount) }} off @endif</span></td>
+                    <td class="num">{{ currency_format(\App\Support\Money::decimal($totals['net'])) }}</td>
+                    <td class="num">{{ currency_format(\App\Support\Money::decimal($totals['paid'])) }}@if($totals['refunded'] > 0)<span class="cell-sub">after {{ currency_format(\App\Support\Money::decimal($totals['refunded'])) }} refund</span>@endif</td>
+                    <td class="num"><strong>{{ currency_format(\App\Support\Money::decimal($totals['outstanding'])) }}</strong>@if($totals['other_due'] > 0)<span class="cell-sub">+ {{ currency_format(\App\Support\Money::decimal($totals['other_due'])) }} charges</span>@endif</td>
+                    <td>{{ $nextDue?->format('d M Y') ?? '—' }}</td>
                     <td><x-list.status :value="$state" /></td>
                     <td class="text-end text-nowrap">
                         <button class="btn btn-icon" type="button" data-bs-toggle="collapse" data-bs-target="#{{ $detailId }}" aria-expanded="false" aria-controls="{{ $detailId }}" aria-label="Installments{{ $isAdmin ? ' and payment' : '' }} for {{ $enrollment->student->name }}">
@@ -53,6 +57,7 @@
                     <div id="{{ $detailId }}" class="collapse"><div class="detail-body">
                         <div class="row g-4">
                             <div class="col-lg-6">
+                                @if($enrollment->payableMinor() > 0 || $enrollment->charges->isEmpty())
                                 <h2 class="h6">Installments</h2>
                                 <table class="table table-sm">
                                     <thead><tr><th scope="col">Due date</th><th scope="col" class="num">Scheduled</th><th scope="col" class="num">Outstanding</th></tr></thead>
@@ -64,6 +69,7 @@
                                     @endforelse
                                     </tbody>
                                 </table>
+                                @endif
                                 <p class="cell-sub mt-2">Level {{ currency_format($enrollment->total_fee) }}, discount {{ currency_format($enrollment->discount_amount) }}.@if(can_route('enrollments.discount') && $enrollment->status !== 'transferred' && ! $enrollment->enrollment_package_id && ! $enrollment->level_plan_id) <a href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#fee-heading">Edit discount</a>@endif
                                 @if($enrollment->enrollment_package_id)<a href="{{ route('enrollment-packages.show', $enrollment->enrollment_package_id) }}">Package agreement</a>@endif</p>
                                 @if($enrollment->charges->isNotEmpty())
@@ -96,7 +102,14 @@
                                         </form>
                                     @endif
                                     <h2 class="h6">Record payment</h2>
-                                    @if(can_route('payments.store'))<form method="post" action="{{ route('payments.store', $enrollment) }}" class="row g-2">
+                                    @if($levelDue <= 0)
+                                        @if($chargesDue > 0 && can_route('charges.pay'))
+                                            <p class="cell-sub">{{ currency_format(\App\Support\Money::decimal($chargesDue)) }} is due under Separate charges.</p>
+                                            <a class="btn btn-primary" href="{{ \App\Support\EnrollmentLink::detail($enrollment) }}#charges-heading">Collect payment</a>
+                                        @else
+                                            <p class="cell-sub">No level fee to collect.</p>
+                                        @endif
+                                    @elseif(can_route('payments.store'))<form method="post" action="{{ route('payments.store', $enrollment) }}" class="row g-2">
                                         @csrf
                                         <input type="hidden" name="submission_key" value="{{ old('submission_key', (string) \Illuminate\Support\Str::uuid()) }}">
                                         <div class="col-sm-6"><label class="form-label" for="amount_{{ $enrollment->id }}">Payment amount</label>

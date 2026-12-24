@@ -153,7 +153,8 @@ class LevelPlanTest extends TestCase
     {
         Notification::fake();
         $this->get('/students/create')->assertOk()->assertSee('Admission type')->assertSee('id="admission_type_plan"', false)
-            ->assertSee('name="plan_price"', false)->assertSee('Multi-level fee summary')->assertSee('data-plan-catalogue=', false)->assertSee('Full Now');
+            ->assertSee('name="plan_price"', false)->assertSee('Multi-level fee summary')->assertSee('data-plan-catalogue=', false)->assertSee('Full Now')
+            ->assertSee('id="plan_mode_package"', false)->assertDontSee('plan_mode_per_level')->assertDontSee('Level-wise installments');
         $this->register(['admission_fee' => '20', 'payment_choice_required' => '1', 'discount_amount' => '5',
             'schedule' => [['amount' => '37.50', 'due_date' => today()->toDateString()],
                 ['amount' => '37.50', 'due_date' => today()->addDays(11)->toDateString()]]])->assertSessionHasNoErrors();
@@ -299,20 +300,53 @@ class LevelPlanTest extends TestCase
             $this->assertLessThanOrEqual(10, strlen($mode));
         }
 
+        // The zero level fee must not make an unpaid package look paid.
+        $this->get('/fees')->assertOk()->assertSee('Collect payment')->assertDontSee('id="amount_'.$first->id.'"', false)
+            ->assertSeeInOrder(['Plan Learner', today()->format('d M Y'), '>due</span>', 'Multi-level package installments'], false)
+            ->assertDontSee('>paid</span>', false);
+
+        $this->assertStringContainsString('300.00,0.00,300.00,'.today()->toDateString(), $this->get('/fees?export=csv')->assertOk()->streamedContent());
+
         // A payment larger than one installment settles the earliest due dates first.
         app(PaymentService::class)->payCharge($charge->id, '150', 'cash', str_repeat('k', 20), $this->admin);
         $this->assertSame([0, 5000, 10000], $charge->fresh()->scheduleRows()->pluck('outstanding')->all());
         $this->get(EnrollmentLink::detail($first))->assertOk()->assertSee('Multi-level package installments')->assertSee('value="50.00"', false);
         $this->get('/fees')->assertOk()->assertSee('Multi-level package installments');
 
+        $this->get('/fees')->assertSeeInOrder(['Multi-level package', currency_format('300.00'), currency_format('150.00'), '<strong>'.currency_format('150.00').'</strong>'], false);
+
         $this->travel(4)->days();
         $this->assertSame([5000, 5000, 15000], [$charge->fresh()->overdueMinor(), app(\App\Services\OverviewService::class)->chargeDues()['overdue'], $charge->fresh()->dueMinor()]);
+        $this->get('/fees')->assertOk()->assertSeeInOrder(['Plan Learner', '>overdue</span>', 'Multi-level package installments'], false);
         $this->travelBack();
+        app(PaymentService::class)->payCharge($charge->id, '150', 'cash', str_repeat('m', 20), $this->admin);
+        $this->assertNull($charge->fresh()->nextDueDate());
+        $this->get('/fees')->assertOk()->assertSeeInOrder(['Plan Learner', '>paid</span>', 'Multi-level package installments'], false)->assertSee('No level fee to collect.');
 
         $this->completeA1();
         $this->post('/level-plans/'.$plan->id.'/next', ['batch_id' => $this->batches['A2']->id])->assertSessionHasNoErrors();
         $second = Enrollment::whereBatchId($this->batches['A2']->id)->sole();
         $this->assertSame(['0.00', 0], [$second->remaining_fee, $second->charges()->count()]);
+    }
+
+    public function test_ledger_sorts_by_outstanding_including_the_package(): void
+    {
+        $this->register(['plan_payment_mode' => 'package', 'payment_choice_required' => '1', 'admission_fee' => '500', 'schedule' => $this->packageSchedule()])
+            ->assertSessionHasNoErrors();
+        $package = Enrollment::sole();
+        $this->register(['name' => 'Single Learner', 'email' => 'single@example.com', 'multi_level' => 0])->assertSessionHasNoErrors();
+        $single = Enrollment::whereKeyNot($package->id)->sole();
+        $order = fn (string $sort) => $this->get('/fees?sort='.$sort)->assertOk()->viewData('enrollments')->pluck('id')->all();
+        $this->assertSame([[$package->id, $single->id], [$single->id, $package->id]], [$order('balance&dir=desc'), $order('balance')]);
+        // The admission fee stays beside the package amount.
+        $this->assertSame([30000, 50000], [$package->fresh()->ledgerTotals()['outstanding'], $package->fresh()->ledgerTotals()['other_due']]);
+
+        // 50 left on the package is now below the 100 level fee; a reversal restores the whole balance.
+        $charge = $package->charges()->where('type', 'plan')->sole();
+        $payment = app(PaymentService::class)->payCharge($charge->id, '250', 'cash', str_repeat('s', 20), $this->admin);
+        $this->assertSame([$single->id, $package->id], $order('balance&dir=desc'));
+        app(PaymentService::class)->reverse($payment, $this->admin, 'Wrong amount');
+        $this->assertSame([$package->id, $single->id], $order('balance&dir=desc'));
     }
 
     public function test_package_installments_without_batch_and_cancellation_drops_the_latest_dues(): void
@@ -322,7 +356,7 @@ class LevelPlanTest extends TestCase
         $charge = Enrollment::sole()->charges()->sole();
         $this->patch('/level-plans/'.LevelPlan::sole()->id.'/cancel', ['cancel_reason' => 'Changed plans'])->assertSessionHasNoErrors();
         $this->assertSame([5000, 2500, 0], $charge->fresh()->scheduleRows()->pluck('outstanding')->all());
-        $this->get('/level-plans?status=cancelled')->assertOk()->assertSee('Full package installments');
+        $this->get('/level-plans?status=cancelled')->assertOk()->assertSee('<span class="cell-sub">Installments</span>', false);
     }
 
     public function test_later_level_accepts_custom_installments_for_its_share(): void

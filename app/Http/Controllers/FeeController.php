@@ -21,6 +21,12 @@ use Illuminate\Support\Facades\Schema;
 
 class FeeController extends Controller
 {
+    /** Adds the unpaid multi-level package charge to the level balance when sorting. */
+    private const PACKAGE_BALANCE_SQL = " + COALESCE((SELECT SUM(c.amount - COALESCE(c.reduced_amount, 0)) FROM enrollment_charges c WHERE c.enrollment_id = enrollments.id AND c.type = 'plan'), 0)"
+        ." - COALESCE((SELECT SUM(p.amount) FROM payments p JOIN enrollment_charges c ON c.id = p.enrollment_charge_id WHERE c.enrollment_id = enrollments.id AND c.type = 'plan'"
+        .' AND NOT EXISTS (SELECT 1 FROM payment_reversals r WHERE r.payment_id = p.id)), 0)'
+        ." + COALESCE((SELECT SUM(f.amount) FROM fee_refunds f JOIN enrollment_charges c ON c.id = f.enrollment_charge_id WHERE c.enrollment_id = enrollments.id AND c.type = 'plan'), 0)";
+
     public function __construct()
     {
         $this->middleware('auth');
@@ -69,12 +75,14 @@ class FeeController extends Controller
             }, array_keys($dueStatuses))
             ->sorts(['admitted' => 'enrollment_date',
                 'student' => fn ($query, $direction) => $query->orderBy(User::select('name')->whereColumn('users.id', 'enrollments.student_id'), $direction),
-                'balance' => fn ($query, $direction) => $query->orderByRaw('(enrollments.total_fee - enrollments.discount_amount - enrollments.paid_amount + enrollments.refunded_amount) '.$direction)], '-admitted');
+                'balance' => fn ($query, $direction) => $query->orderByRaw('(enrollments.total_fee - enrollments.discount_amount - enrollments.paid_amount + enrollments.refunded_amount'
+                    .self::PACKAGE_BALANCE_SQL.') '.$direction)], '-admitted');
         if ($list->wantsCsv()) {
             return $list->csv('fee-ledger', ['Student ID' => fn ($row) => $row->student?->student_id, 'Student' => fn ($row) => $row->student?->name, 'Batch' => fn ($row) => $row->batch?->name,
-                'Net agreed' => fn ($row) => Money::decimal(max(0, $row->payableMinor())),
-                'Paid' => fn ($row) => $row->net_paid, 'Outstanding' => fn ($row) => $row->remaining_fee,
-                'Next due' => fn ($row) => $row->feeInstallments->sortBy('due_date')->first(fn ($item) => Money::minor($item->outstanding_amount) > 0)?->due_date?->toDateString()]);
+                'Net agreed' => fn ($row) => Money::decimal($row->ledgerTotals()['net']),
+                'Paid' => fn ($row) => Money::decimal($row->ledgerTotals()['paid']),
+                'Outstanding' => fn ($row) => Money::decimal($row->ledgerTotals()['outstanding']),
+                'Next due' => fn ($row) => $row->nextDueDate()?->format('Y-m-d')]);
         }
         $debt = app(OverviewService::class)->debtTotals($list->totalsQuery());
         $kpis = [['label' => 'Enrollments', 'value' => $list->counts()['total'], 'icon' => 'fa-user-graduate'],

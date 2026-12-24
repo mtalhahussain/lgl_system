@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class LevelPlan extends Model
 {
-    public const MODES = ['per_level' => 'Pay per level', 'package' => 'Full package installments', 'upfront' => 'Full price upfront'];
+    /** New admissions offer package and upfront; per_level stays for plans already saved that way. */
+    public const MODES = ['per_level' => 'Pay per level', 'package' => 'Installments', 'upfront' => 'Full price upfront'];
 
     public const STATUSES = ['active' => 'Active', 'completed' => 'Completed', 'cancelled' => 'Cancelled'];
 

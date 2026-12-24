@@ -105,6 +105,16 @@ class EnrollmentCharge extends Model
         })->toBase();
     }
 
+    /** Earliest date with an unpaid amount; null when nothing is due. */
+    public function nextDueDate(): ?\DateTimeInterface
+    {
+        if ($this->dueMinor() === 0) {
+            return null;
+        }
+
+        return $this->installments->isEmpty() ? $this->created_at : $this->scheduleRows()->firstWhere('outstanding', '>', 0)?->due_date;
+    }
+
     /** Unpaid amount whose due date is before today; an unscheduled charge is due on the day it is added. */
     public function overdueMinor(): int
     {

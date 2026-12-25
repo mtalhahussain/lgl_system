@@ -188,7 +188,7 @@ class ClassSession extends Model
      * Whether a student may self check-in right now, and as what status.
      * One source of truth for both the service and the dashboard button.
      *
-     * @return array{open: bool, status: ?string, message: ?string}
+     * @return array{open: bool, status: ?string, message: ?string, reason?: 'ended'|'waiting'}
      */
     public function selfJoinState(?Carbon $now = null): array
     {
@@ -200,10 +200,10 @@ class ClassSession extends Model
             return ['open' => false, 'status' => null, 'message' => 'This class has been cancelled.'];
         }
         if ($this->teaching_status || ($this->status === 'completed' && ! $this->teaching_started_at)) {
-            return ['open' => false, 'status' => null, 'message' => 'Class ended.'];
+            return ['open' => false, 'status' => null, 'reason' => 'ended', 'message' => 'Class ended.'];
         }
         if (! $this->teaching_started_at || $now->lt($this->teaching_started_at)) {
-            return ['open' => false, 'status' => null, 'message' => 'Waiting for the teacher to start this class.'];
+            return ['open' => false, 'status' => null, 'reason' => 'waiting', 'message' => 'Waiting for the teacher to start this class.'];
         }
         if (! ($this->meeting_link ?: $this->batch->meeting_link)) {
             return ['open' => false, 'status' => null, 'message' => 'No meeting link is set for this class.'];

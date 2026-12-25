@@ -53,10 +53,17 @@ class PaymentController extends Controller
 
     public function reduceCharge(Request $request, \App\Models\EnrollmentCharge $charge, PaymentService $service)
     {
-        $data = $request->validate(['charge_payable' => 'required|decimal:0,2|min:0|max:99999999.99', 'charge_reason' => 'required|string|min:5|max:500']);
-        $service->reduceCharge($charge, (string) $data['charge_payable'], $data['charge_reason'], $request->user());
+        $data = $request->validate([
+            'charge_discount' => ['required', 'regex:/^\d{1,8}(?:\.\d{1,2})?$/D'],
+            'charge_reason' => 'required|string|min:5|max:500',
+            'charge_revision' => 'required|integer|min:0',
+            'charge_paid' => 'required|integer|min:0',
+            'charge_action' => 'required|in:discount,correct',
+        ]);
+        $updated = $service->adjustDiscount($charge, (string) $data['charge_discount'], $data['charge_reason'],
+            $request->user(), (int) $data['charge_revision'], (int) $data['charge_paid'], $data['charge_action'] === 'correct');
 
-        return back()->with('success', $charge->label.(\App\Support\Money::minor((string) $data['charge_payable']) === 0 ? ' waived.' : ' reduced.'));
+        return back()->with('success', $charge->label.' updated. Remaining balance: '.currency_format(\App\Support\Money::decimal($updated->dueMinor())));
     }
 
     public function show(Request $request, Payment $payment)

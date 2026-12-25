@@ -107,15 +107,41 @@ class ChargeFollowUpTest extends TestCase
         $row = $this->admit();
         $charge = $row->charges()->sole();
         app(PaymentService::class)->payCharge($charge->id, '5', 'cash', str_repeat('c', 20), $this->admin);
-        $this->get('/students/'.$row->student_id.'?admission='.$row->id)->assertOk()->assertSee('Waive / reduce');
-        $reduce = fn ($amount) => $this->patch('/enrollment-charges/'.$charge->id.'/reduce', ['charge_payable' => $amount, 'charge_reason' => 'Scholarship waiver', 'charge_id' => $charge->id]);
-        $reduce('4.99')->assertSessionHasErrors('charge_payable');
-        $reduce('20')->assertSessionHasErrors('charge_payable');
-        $reduce('5')->assertSessionHasNoErrors();
+        $this->get('/students/'.$row->student_id.'?admission='.$row->id)->assertOk()->assertSee('Additional discount')->assertSee('data-preview', false);
+        $reduce = fn ($amount) => $this->patch('/enrollment-charges/'.$charge->id.'/reduce', [
+            'charge_discount' => $amount, 'charge_reason' => 'Scholarship waiver', 'charge_action' => 'discount',
+            'charge_revision' => 0, 'charge_paid' => 500,
+        ]);
+        $reduce('15.01')->assertSessionHasErrors('charge_discount');
+        $reduce('0')->assertSessionHasErrors('charge_discount');
+        $reduce('15')->assertSessionHasNoErrors();
+        $reduce('15')->assertSessionHasErrors('charge_discount');
         $charge = $charge->fresh();
         $this->assertSame(['20.00', '15.00', 0], [$charge->amount, $charge->reduced_amount, $charge->dueMinor()]);
         $this->assertSame('5.00', AuditLog::where('action', 'charge.reduced')->sole()->changes['after_payable']);
         $this->assertSame('100.00', app(OverviewService::class)->financialTotals()['Outstanding']);
+    }
+
+    public function test_correcting_a_legacy_package_discount_restores_the_unpaid_installment_once(): void
+    {
+        $row = $this->admit(['admission_fee' => '0', 'multi_level' => 1, 'plan_target_level' => 'A2', 'plan_price' => '150', 'plan_payment_mode' => 'package',
+            'schedule' => [['amount' => '60', 'due_date' => today()->toDateString()], ['amount' => '90', 'due_date' => today()->addDays(3)->toDateString()]]]);
+        $charge = $row->charges()->sole();
+        app(PaymentService::class)->payCharge($charge->id, '60', 'cash', str_repeat('z', 20), $this->admin);
+        $charge->update(['reduced_amount' => '90.00']);
+        $legacy = AuditLog::create(['actor_id' => $this->admin->id, 'action' => 'charge.reduced', 'subject_type' => 'enrollment_charge',
+            'subject_id' => $charge->id, 'reason' => 'Mistaken waiver', 'changes' => ['before_payable' => '150.00', 'after_payable' => '60.00']]);
+        $this->get('/students/'.$row->student_id.'?admission='.$row->id)->assertOk()->assertSee('Correct discount');
+        $url = '/enrollment-charges/'.$charge->id.'/reduce';
+        $data = ['charge_discount' => '0', 'charge_reason' => 'Undo mistaken waiver', 'charge_action' => 'correct',
+            'charge_revision' => $legacy->id, 'charge_paid' => 6000];
+        $this->patch($url, ['charge_paid' => 0] + $data)->assertSessionHasErrors('charge_discount');
+        $this->patch($url, $data)->assertSessionHasNoErrors();
+        $this->patch($url, $data)->assertSessionHasErrors('charge_discount');
+        $charge = $charge->fresh();
+        $this->assertSame([15000, 6000, 9000], [$charge->payableMinor(), $charge->keptMinor(), $charge->dueMinor()]);
+        $this->assertSame([0, 9000], $charge->scheduleRows()->pluck('outstanding')->all());
+        $this->assertSame($legacy->id, AuditLog::where('action', 'charge.discount_corrected')->sole()->changes['previous_adjustment_id']);
     }
 
     public function test_withdrawn_plan_student_is_listed_and_continues_plan_after_rejoining(): void

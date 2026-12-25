@@ -1,3 +1,4 @@
+import { init as initChargeDiscount } from './pages/charge-discount';
 import { init as initOnlineClassStatus } from './pages/online-class-status';
 import { init as initExamForm } from './pages/exam-form';
 import { init as initTeamAttendance } from './pages/team-attendance';
@@ -24,6 +25,7 @@ import { init as initAdminStudentsIndex } from './pages/admin-students-index';
 import { init as initAdminTeachersCreate } from './pages/admin-teachers-create';
 
 const modules = {
+    'charge-discount': initChargeDiscount,
     'online-class-status': initOnlineClassStatus,
     'team-attendance': initTeamAttendance,
     'exam-form': initExamForm,

@@ -59,12 +59,12 @@ class OnlineSelfAttendanceTest extends TestCase
         $this->assertTrue($this->session->selfJoinState()['open']);
     }
 
-    public function test_join_waits_for_teacher_and_dashboard_has_no_raw_meeting_bypass(): void
+    public function test_join_waits_for_teacher_and_timetable_has_no_raw_meeting_bypass(): void
     {
         $this->session->update(['status' => 'scheduled', 'teaching_started_at' => null]);
         $this->assertFalse($this->session->fresh()->selfJoinState()['open']);
-        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()
-            ->assertSee('Waiting for the teacher')->assertDontSee('https://zoom.us/j/123', false);
+        $this->actingAs($this->student)->get(route('student.timetable'))->assertOk()
+            ->assertSee('bg-warning text-dark">Waiting for the teacher', false)->assertDontSee('https://zoom.us/j/123', false);
         $this->post(route('student.session.join', $this->session))->assertRedirect();
         $this->assertDatabaseCount('attendances', 0);
     }
@@ -79,11 +79,12 @@ class OnlineSelfAttendanceTest extends TestCase
         $this->assertTrue($this->session->fresh()->selfJoinState()['open']);
         $this->assertSame('present', $this->session->fresh()->selfJoinState()['status']);
         Carbon::setTestNow(Carbon::parse('2026-11-10 11:45:00', config('app.timezone')));
-        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()->assertSee('Live')->assertSee('target="_blank"', false);
+        $this->actingAs($this->student)->get(route('student.timetable'))->assertOk()->assertSee('Live')->assertSee('target="_blank"', false);
         $this->post(route('student.session.join', $this->session))->assertRedirect('https://zoom.us/j/123');
         $this->actingAs($teacher)->post(route('class-sessions.end', $this->session))->assertRedirect();
         $this->assertFalse($this->session->fresh()->selfJoinState()['open']);
-        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()->assertSee('Class ended.')->assertDontSee('https://zoom.us/j/123', false);
+        $this->actingAs($this->student)->get(route('student.timetable'))->assertOk()
+            ->assertSee('bg-danger">Class ended.', false)->assertDontSee('https://zoom.us/j/123', false);
         $this->assertSame('09:00', $this->session->fresh()->getRawOriginal('start_time'));
         $this->assertSame('11:00', $this->session->fresh()->getRawOriginal('end_time'));
     }
@@ -97,7 +98,7 @@ class OnlineSelfAttendanceTest extends TestCase
         $this->assertSame('ongoing', $this->session->fresh()->status);
         Carbon::setTestNow(Carbon::parse('2026-11-11 00:05:00', config('app.timezone')));
         $this->assertTrue($this->session->fresh()->selfJoinState()['open']);
-        $this->actingAs($this->student)->get(route('student.dashboard'))->assertOk()->assertSee('Greetings')->assertSee('Live');
+        $this->actingAs($this->student)->get(route('student.timetable'))->assertOk()->assertSee('Greetings')->assertSee('Live');
     }
 
     public function test_late_teacher_start_uses_actual_start_for_student_grace_period(): void
@@ -192,9 +193,9 @@ class OnlineSelfAttendanceTest extends TestCase
     public function test_join_route_out_of_window_redirects_back_with_error_and_no_record(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-11-10 08:40:00', config('app.timezone')));
-        $response = $this->actingAs($this->student)->from(route('student.dashboard'))->post(route('student.session.join', $this->session));
+        $response = $this->actingAs($this->student)->from(route('student.timetable'))->post(route('student.session.join', $this->session));
 
-        $response->assertRedirect(route('student.dashboard'));
+        $response->assertRedirect(route('student.timetable'));
         $response->assertSessionHas('error');
         $this->assertDatabaseMissing('attendances', ['class_session_id' => $this->session->id, 'student_id' => $this->student->id]);
     }
@@ -222,20 +223,38 @@ class OnlineSelfAttendanceTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.corrected']);
     }
 
-    public function test_dashboard_shows_join_class_button_for_online_session_in_window(): void
+    public function test_live_join_is_on_the_enrolled_students_dashboard_and_timetable(): void
     {
-        $response = $this->actingAs($this->student)->get(route('student.dashboard'));
+        $join = route('student.session.join', $this->session);
+        $other = User::factory()->create(['role' => 'student', 'is_active' => true]);
+        foreach (['student.dashboard', 'student.timetable'] as $page) {
+            $response = $this->actingAs($this->student)->get(route($page))->assertOk()
+                ->assertDontSee('Class Sessions')->assertSee($join, false)->assertSee('Join Class')->assertSee('data-online-refresh', false)
+                ->assertDontSee('https://zoom.us/j/123', false);
+            if ($page === 'student.dashboard') {
+                $response->assertDontSee('>My fees and receipts</a>', false)
+                    ->assertDontSee('>My attendance</a>', false);
+            }
+
+            $this->actingAs($other)->get(route($page))->assertOk()
+                ->assertDontSee($join, false)->assertDontSee('Greetings');
+        }
+    }
+
+    public function test_timetable_shows_join_class_button_for_online_session_in_window(): void
+    {
+        $response = $this->actingAs($this->student)->get(route('student.timetable'));
         $response->assertOk();
         $response->assertSee(route('student.session.join', $this->session), false);
         $response->assertSee('Join Class');
     }
 
-    public function test_dashboard_still_shows_join_button_once_class_is_ongoing(): void
+    public function test_timetable_still_shows_join_button_once_class_is_ongoing(): void
     {
         // A teacher starting the class flips it to 'ongoing'; the student must still see Join Class.
         $this->session->update(['status' => 'ongoing']);
 
-        $response = $this->actingAs($this->student)->get(route('student.dashboard'));
+        $response = $this->actingAs($this->student)->get(route('student.timetable'));
         $response->assertOk();
         $response->assertSee(route('student.session.join', $this->session), false);
         $response->assertSee('Join Class');

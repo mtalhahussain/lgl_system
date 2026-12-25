@@ -134,24 +134,45 @@
                                 </form>
                             </details>
                         @endif
-                        @if($due > 0 && $enrollment->status !== 'transferred' && can_route('charges.reduce'))
-                            <details class="d-print-none mt-1" @if($errors->hasAny(['charge_payable', 'charge_reason']) && old('charge_id') == $charge->id) open @endif>
-                                <summary class="summary-sm">Waive / reduce</summary>
-                                <form class="mt-2 text-start" method="post" action="{{ route('charges.reduce', $charge) }}" data-confirm="Change what is owed for this {{ strtolower($charge->label) }}?">
-                                    @csrf @method('PATCH')
-                                    <input type="hidden" name="charge_id" value="{{ $charge->id }}">
-                                    <label class="form-label" for="charge_payable_{{ $charge->id }}">New amount owed</label>
-                                    <input class="form-control mb-2" id="charge_payable_{{ $charge->id }}" name="charge_payable" type="number" min="{{ \App\Support\Money::decimal(max(0, $charge->keptMinor())) }}" step="0.01" max="{{ \App\Support\Money::decimal($charge->payableMinor()) }}" value="{{ \App\Support\Money::decimal(max(0, $charge->keptMinor())) }}" required>
-                                    <label class="form-label" for="charge_reason_{{ $charge->id }}">Reason</label>
-                                    <input class="form-control mb-2" id="charge_reason_{{ $charge->id }}" name="charge_reason" minlength="5" maxlength="500" required>
-                                    <p class="form-text mt-0 mb-2">Enter the paid amount (or 0) to waive the rest. The original amount stays on record.</p>
-                                    <button class="btn btn-outline-secondary w-100">Save</button>
-                                </form>
-                            </details>
-                        @endif
-                        @if(old('charge_id') == $charge->id)
-                            @error('charge_payable')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-                            @error('charge_reason')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                        @if($enrollment->status !== 'transferred' && can_route('charges.reduce') && ($charge->type !== 'plan' || $enrollment->levelPlan?->status !== 'cancelled'))
+                            @php
+                                $agreed = \App\Support\Money::minor($charge->amount);
+                                $paid = $charge->keptMinor();
+                                $discount = $agreed - $charge->payableMinor();
+                                $revision = $charge->latestAdjustment()?->id ?? 0;
+                            @endphp
+                            @foreach(['discount', 'correct'] as $action)
+                                @php $correcting = $action === 'correct'; @endphp
+                                @continue($correcting ? (!$discount || !$revision || !auth()->user()->isAdmin()) : !$due)
+                                <details class="d-print-none mt-1" @if(old('charge_id') == $charge->id && old('charge_action') === $action) open @endif>
+                                    <summary class="summary-sm">{{ $correcting ? 'Correct discount' : 'Additional discount' }}</summary>
+                                    <form class="mt-2 text-start" method="post" action="{{ route('charges.reduce', $charge) }}"
+                                          data-page-module="charge-discount" data-agreed="{{ $agreed }}" data-paid="{{ $paid }}"
+                                          data-current="{{ $discount }}" data-currency="{{ currency_symbol() }}" data-confirm="Save this discount?">
+                                        @csrf @method('PATCH')
+                                        <input type="hidden" name="charge_id" value="{{ $charge->id }}">
+                                        <input type="hidden" name="charge_action" value="{{ $action }}">
+                                        <input type="hidden" name="charge_revision" value="{{ $revision }}">
+                                        <input type="hidden" name="charge_paid" value="{{ $paid }}">
+                                        <div>Agreed fee: {{ currency_format($charge->amount) }}</div>
+                                        <div>Already paid: {{ currency_format(\App\Support\Money::decimal($paid)) }}</div>
+                                        @if($discount)<div>Current extra discount: {{ currency_format($charge->reduced_amount) }}</div>@endif
+                                        <label class="form-label mt-2" for="{{ $action }}_{{ $charge->id }}">{{ $correcting ? 'Corrected total extra discount' : 'Discount to add' }}</label>
+                                        <input class="form-control" id="{{ $action }}_{{ $charge->id }}" name="charge_discount" type="number" step="0.01"
+                                               min="{{ $correcting ? '0.00' : '0.01' }}"
+                                               max="{{ \App\Support\Money::decimal($correcting ? $discount - 1 : $due) }}" required>
+                                        <p class="form-text">{{ $correcting ? 'Enter a smaller discount, or 0 to remove it.' : 'Enter only the new discount. Record payments separately.' }}</p>
+                                        <div class="fw-bold mb-2" aria-live="polite" data-preview></div>
+                                        <label class="form-label" for="reason_{{ $action }}_{{ $charge->id }}">Reason</label>
+                                        <input class="form-control mb-2" id="reason_{{ $action }}_{{ $charge->id }}" name="charge_reason" minlength="5" maxlength="500" required>
+                                        <button class="btn btn-outline-secondary w-100" disabled>{{ $correcting ? 'Save correction' : 'Apply discount' }}</button>
+                                    </form>
+                                </details>
+                            @endforeach
+                            @if(old('charge_id') == $charge->id)
+                                @error('charge_discount')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                                @error('charge_reason')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+                            @endif
                         @endif
                     </td>
                 </tr>

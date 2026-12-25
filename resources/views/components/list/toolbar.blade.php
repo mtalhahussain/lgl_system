@@ -69,7 +69,7 @@
                 <label for="filter_{{ $filter['name'] }}">{{ $filter['label'] }}</label>
                 @if($filter['type'] === 'select')
                     <select id="filter_{{ $filter['name'] }}" name="{{ $filter['name'] }}" class="form-select">
-                        <option value="">All</option>
+                        <option value="">{{ $filter['all'] ?? 'All' }}</option>
                         @foreach($filter['options'] as $value => $label)
                             <option value="{{ $value }}" @selected((string) request($filter['name']) === (string) $value)>{{ $label }}</option>
                         @endforeach

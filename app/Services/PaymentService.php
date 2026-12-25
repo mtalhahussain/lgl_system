@@ -169,32 +169,43 @@ class PaymentService
         }
     }
 
-    /**
-     * Lowers what is owed for a charge (0 waives the rest), e.g. a mistaken or forgiven admission fee. It cannot go
-     * below what is already kept, so it never creates a refund; the original amount stays on record.
-     */
-    public function reduceCharge(EnrollmentCharge $charge, string $payable, string $reason, User $actor): EnrollmentCharge
+    /** Add a concession or correct the total extra discount on the agreed charge. */
+    public function adjustDiscount(EnrollmentCharge $charge, string $discount, string $reason, User $actor,
+        int $revision, int $expectedPaid, bool $correction): EnrollmentCharge
     {
-        abort_unless($actor->actsAsAdmin() && $actor->is_active, 403);
+        abort_unless($actor->is_active && $actor->actsAsAdmin() && (! $correction || $actor->isAdmin()), 403);
         $reason = trim($reason);
         if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
             throw ValidationException::withMessages(['charge_reason' => 'Provide a reason of 5–500 characters.']);
         }
-        $newPayable = Money::minor($payable);
+        $minor = Money::minor($discount);
 
-        return DB::transaction(function () use ($charge, $newPayable, $reason, $actor) {
-            Enrollment::lockForUpdate()->findOrFail($charge->enrollment_id);
-            $charge = EnrollmentCharge::with(['payments.reversal', 'refunds'])->findOrFail($charge->id);
+        return DB::transaction(function () use ($charge, $minor, $reason, $actor, $revision, $expectedPaid, $correction) {
+            $enrollment = Enrollment::lockForUpdate()->findOrFail($charge->enrollment_id);
+            $charge = EnrollmentCharge::with(['payments.reversal', 'refunds'])->lockForUpdate()->findOrFail($charge->id);
+            $last = $charge->latestAdjustment();
+            $paid = $charge->keptMinor();
             $before = $charge->payableMinor();
-            $kept = $charge->keptMinor();
-            if ($newPayable >= $before || $newPayable < max(0, $kept)) {
-                throw ValidationException::withMessages(['charge_payable' => 'Enter an amount below '.currency_format(Money::decimal($before))
-                    .' and at least the '.currency_format(Money::decimal(max(0, $kept))).' already paid.']);
+            $totalDiscount = $correction ? $minor : $minor + Money::minor($charge->reduced_amount ?? '0');
+            $after = Money::minor($charge->amount) - $totalDiscount;
+            // Each revision can be consumed only once under the charge lock.
+            if (($last?->id ?? 0) !== $revision || $expectedPaid !== $paid || $enrollment->status === 'transferred'
+                || ($charge->type === 'plan' && $enrollment->levelPlan?->status === 'cancelled')) {
+                throw ValidationException::withMessages(['charge_discount' => 'This charge has changed or is closed. Refresh and check the balance.']);
             }
-            $charge->update(['reduced_amount' => Money::decimal(Money::minor($charge->amount) - $newPayable)]);
-            AuditLog::create(['actor_id' => $actor->id, 'action' => 'charge.reduced', 'subject_type' => 'enrollment_charge',
-                'subject_id' => $charge->id, 'reason' => $reason, 'changes' => ['type' => $charge->type, 'enrollment_id' => $charge->enrollment_id,
-                    'before_payable' => Money::decimal($before), 'after_payable' => Money::decimal($newPayable)]]);
+            if ($minor < 0 || $after < max(0, $paid) || ($correction ? $after <= $before : $after >= $before)) {
+                throw ValidationException::withMessages(['charge_discount' => 'Check the discount amount and the balance already paid.']);
+            }
+            if ($correction && (! $last || $last->changes['after_payable'] !== Money::decimal($before))) {
+                throw ValidationException::withMessages(['charge_discount' => 'Only a recorded discount can be corrected.']);
+            }
+            $charge->update(['reduced_amount' => Money::decimal($totalDiscount)]);
+            AuditLog::create(['actor_id' => $actor->id, 'action' => $correction ? 'charge.discount_corrected' : 'charge.reduced',
+                'subject_type' => 'enrollment_charge', 'subject_id' => $charge->id, 'reason' => $reason,
+                'changes' => ['type' => $charge->type, 'enrollment_id' => $charge->enrollment_id,
+                    'submission_key' => "charge-{$charge->id}-revision-{$revision}", 'previous_adjustment_id' => $last?->id,
+                    'before_payable' => Money::decimal($before), 'after_payable' => Money::decimal($after),
+                    'paid' => Money::decimal($paid), 'remaining' => Money::decimal($after - $paid)]]);
 
             return $charge;
         }, 3);

@@ -169,8 +169,8 @@ class ExamPassRuleTest extends TestCase
         $this->assertNull($result->overall_passed);
         $this->get(route('exams.show', $exam))->assertOk()->assertSee('Marks only')->assertDontSee('Issue certificate');
         $this->actingAs($student)->get('/student/results')->assertOk()->assertSee('Marks only')
-            // Upcoming, Today, Pending, Results, Passed, Failed.
-            ->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [0, 0, 0, 1, 0, 0]);
+            // Marks-only results do not count as passed or failed.
+            ->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [0, 0, 0, 0]);
     }
 
     public function test_invalid_combinations_are_rejected(): void

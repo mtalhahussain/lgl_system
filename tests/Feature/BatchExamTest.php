@@ -44,7 +44,9 @@ class BatchExamTest extends TestCase
         $foreign = $this->examWithSections($foreignBatch);
         app(ExamGradingService::class)->saveStudentResult($foreign, $other->id, $this->marksFor($foreign, 0), $admin);
         $this->actingAs($student)->get('/student/results')->assertOk()->assertSee('My Result')
-            ->assertDontSee('Private other batch')->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [1, 0, 0, 1, 1, 0]);
+            ->assertSee('All Exams')->assertSee('View result details')->assertSee('80 / 100')
+            ->assertDontSee('Results available')->assertDontSee('name="batch_id"', false)->assertDontSee('Search exam name')
+            ->assertDontSee('Private other batch')->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [1, 0, 1, 0]);
         $this->get('/student/results?status=scheduled')->assertOk()
             ->assertViewHas('scheduledExams', fn ($items) => $items->count() === 1)
             ->assertViewHas('results', fn ($items) => $items->isEmpty());
@@ -91,6 +93,21 @@ class BatchExamTest extends TestCase
             ->destinationFor($admin, ['type' => 'exam', 'url' => route('exams.show', $exam)]));
     }
 
+    public function test_my_result_shows_search_for_six_exams_and_batch_filter_for_multiple_batches(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $batch = $this->batch();
+        $this->enroll($batch, $student);
+        $this->enroll($this->batch(), $student);
+        for ($i = 0; $i < 5; $i++) {
+            $this->examWithSections($batch);
+        }
+        $this->actingAs($student)->get('/student/results')->assertOk()
+            ->assertSee('name="batch_id"', false)->assertDontSee('Search exam name');
+        $this->examWithSections($batch);
+        $this->get('/student/results?status=failed')->assertOk()->assertSee('Search exam name');
+    }
+
     public function test_ungraded_status_changes_by_date_until_each_students_own_result_is_recorded(): void
     {
         $this->travelTo(today()->setTime(23, 59));
@@ -106,10 +123,11 @@ class BatchExamTest extends TestCase
             ->assertSee('>Upcoming</span>', false)->assertSee($exam->name);
         $this->travel(2)->minutes();
         $this->get('/student/results?status=today')->assertOk()->assertSee('>Today</span>', false)->assertSee($exam->name);
-        $this->get('/student/results?status=upcoming')->assertDontSee($exam->name);
+        $this->get('/student/results?status=upcoming')->assertSee($exam->name)->assertSee('>Today</span>', false)
+            ->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [1, 0, 0, 0]);
         $this->travel(1)->day();
         $this->get('/student/results?status=pending')->assertOk()->assertSee('>Result Pending</span>', false)
-            ->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [0, 0, 1, 0, 0, 0]);
+            ->assertViewHas('kpis', fn ($items) => array_column($items, 'value') === [0, 1, 0, 0]);
         app(ExamGradingService::class)->saveStudentResult($exam, $student->id, $this->marksFor($exam, 20), $admin);
         $this->get('/student/results?status=pending')->assertDontSee($exam->name);
         $this->get('/student/results?status=passed')->assertSee($exam->name)->assertSee('>Passed</span>', false);

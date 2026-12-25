@@ -31,13 +31,12 @@ class ExamController extends Controller
         $batches = Batch::whereHas('enrollments', fn ($query) => $query->where('student_id', $request->user()->id))
             ->orderBy('name')->pluck('name', 'id');
         $today = today()->toDateString();
-        $dateFilters = ['upcoming' => '>', 'today' => '=', 'pending' => '<'];
-        $statuses = ['upcoming' => 'Upcoming', 'today' => 'Today', 'pending' => 'Result Pending',
-            'recorded' => 'Results available', 'passed' => 'Passed', 'failed' => 'Failed'];
+        $dateFilters = ['upcoming' => '>=', 'pending' => '<'];
+        $statuses = ['upcoming' => 'Upcoming', 'pending' => 'Result Pending', 'passed' => 'Passed', 'failed' => 'Failed'];
         $data = $request->validate([
             'search' => 'nullable|string|max:100',
             'batch_id' => ['nullable', 'integer', Rule::in($batches->keys()->all())],
-            'status' => ['nullable', Rule::in(['scheduled', ...array_keys($statuses)])],
+            'status' => ['nullable', Rule::in(['scheduled', 'today', 'recorded', ...array_keys($statuses)])],
         ]);
         $scheduledQuery = BatchExam::where('status', 'scheduled')
             ->whereDoesntHave('results', fn ($query) => $query->where('student_id', $request->user()->id))
@@ -45,21 +44,23 @@ class ExamController extends Controller
                 ->whereIn('status', ['active', 'completed']))
             ->with(['batch.course:id,name,level', 'sections', 'materials' => fn ($q) => $q->releasedTo($request->user())]);
         $resultsQuery = StudentExamResult::where('student_id', $request->user()->id)
-            ->with(['batchExam.batch.course:id,level', 'batchExam.sections', 'sectionMarks.section', 'activeCertificate',
+            ->with(['batchExam.batch.course:id,name,level', 'batchExam.sections', 'sectionMarks.section', 'activeCertificate',
                 'batchExam.materials' => fn ($q) => $q->releasedTo($request->user())])
             ->orderByDesc('graded_at');
         $kpis = [];
-        $icons = ['upcoming' => 'fa-calendar-days', 'today' => 'fa-calendar-day', 'pending' => 'fa-hourglass-half'];
+        $icons = ['upcoming' => 'fa-calendar-days text-primary', 'pending' => 'fa-hourglass-half text-warning'];
         foreach ($dateFilters as $key => $operator) {
             $kpis[] = ['label' => $statuses[$key], 'value' => (clone $scheduledQuery)->whereDate('exam_date', $operator, $today)->count(),
                 'icon' => $icons[$key]];
         }
+        // Count all personal exams before filtering, including marks-only results.
+        $examCount = array_sum(array_column($kpis, 'value')) + (clone $resultsQuery)->count();
+        $showSearch = $request->filled('search') || $examCount >= 6;
         $kpis = [...$kpis,
-            ['label' => 'Results available', 'value' => (clone $resultsQuery)->count(), 'icon' => 'fa-file-circle-check'],
-            ['label' => 'Passed', 'value' => (clone $resultsQuery)->where('overall_passed', true)->count(), 'icon' => 'fa-circle-check'],
-            ['label' => 'Failed', 'value' => (clone $resultsQuery)->where('overall_passed', false)->count(), 'icon' => 'fa-circle-xmark'],
+            ['label' => 'Passed', 'value' => (clone $resultsQuery)->where('overall_passed', true)->count(), 'icon' => 'fa-circle-check text-success'],
+            ['label' => 'Failed', 'value' => (clone $resultsQuery)->where('overall_passed', false)->count(), 'icon' => 'fa-circle-xmark text-danger'],
         ];
-        if (! empty($data['search'])) {
+        if ($request->filled('search')) {
             $search = '%'.trim($data['search']).'%';
             $scheduledQuery->where('name', 'like', $search);
             $resultsQuery->whereHas('batchExam', fn ($query) => $query->where('name', 'like', $search));
@@ -69,7 +70,11 @@ class ExamController extends Controller
             $resultsQuery->whereHas('batchExam', fn ($query) => $query->where('batch_id', $data['batch_id']));
         }
         $status = $data['status'] ?? '';
-        if (isset($dateFilters[$status])) {
+        // Keep old Today links working without adding another dropdown option.
+        if ($status === 'today') {
+            $scheduledQuery->whereDate('exam_date', $today);
+            $resultsQuery->whereRaw('1 = 0');
+        } elseif (isset($dateFilters[$status])) {
             $scheduledQuery->whereDate('exam_date', $dateFilters[$status], $today);
             $resultsQuery->whereRaw('1 = 0');
         } elseif ($status === 'scheduled') {
@@ -82,21 +87,17 @@ class ExamController extends Controller
             }
         }
         $scheduledExams = $scheduledQuery->orderBy('exam_date')->get();
-        foreach ($scheduledExams as $exam) {
-            $exam->student_status = match ($exam->exam_date->toDateString() <=> $today) {
-                -1 => 'pending', 0 => 'today', 1 => 'upcoming',
-            };
-        }
         $results = $resultsQuery->get();
-        $filters = [
-            ['name' => 'batch_id', 'label' => 'Batch', 'options' => $batches->all()],
-            ['name' => 'status', 'label' => 'Status', 'options' => $statuses],
-        ];
+        $filters = [];
+        if ($batches->count() > 1) {
+            $filters[] = ['name' => 'batch_id', 'label' => 'Batch', 'options' => $batches->all()];
+        }
+        $filters[] = ['name' => 'status', 'label' => 'Status', 'all' => 'All Exams', 'options' => $statuses];
 
         // Progress covers all of the student's own results, independent of the filters above.
         $progress = app(ExamProgressService::class)->forStudent($request->user());
 
-        return view('exams.student-results', compact('results', 'scheduledExams', 'kpis', 'filters', 'statuses', 'progress'));
+        return view('exams.student-results', compact('results', 'scheduledExams', 'kpis', 'filters', 'showSearch', 'progress', 'today'));
     }
 
     /** Per-batch progress: each student's overall and per-module averages. */

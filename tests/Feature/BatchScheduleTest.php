@@ -185,7 +185,7 @@ class BatchScheduleTest extends TestCase
         $response->assertSee('4 h / week');
     }
 
-    public function test_student_timetable_shows_own_classes_and_join_link_only(): void
+    public function test_student_timetable_shows_own_classes_without_direct_meeting_links(): void
     {
         $this->actingAs($this->admin)->post(route('batches.store'), $this->batchPayload());
         $batch = Batch::firstOrFail();
@@ -196,9 +196,9 @@ class BatchScheduleTest extends TestCase
         $mine = $this->actingAs($student)->get(route('student.timetable'));
         $mine->assertOk();
         $mine->assertSee($batch->name);
-        $mine->assertSee('Join class');
+        $mine->assertSee('Weekly classes')->assertSee('Upcoming classes')->assertDontSee('Class Sessions');
         $mine->assertSee('Online')->assertDontSee('Google Meet')->assertDontSee('>Zoom<', false);
-        $mine->assertSee('https://zoom.us/j/123');
+        $mine->assertDontSee('https://zoom.us/j/123', false);
 
         $other = User::factory()->create(['role' => 'student', 'is_active' => true]);
         $this->actingAs($other)->get(route('student.timetable'))->assertOk()->assertDontSee($batch->name);

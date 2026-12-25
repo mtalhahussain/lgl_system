@@ -116,6 +116,20 @@ try {
         assert.deepEqual(errors, [], `${name}: no runtime exceptions`);
         count++;
     }
+    await open('charge-discount', `<form data-page-module="charge-discount" data-current="4500000" data-agreed="7500000" data-paid="3000000" data-currency="Rs.">
+        <input name="charge_action" type="hidden" value="correct"><input type="number" name="charge_discount" required min="0" max="44999.99" step="0.01">
+        <div data-preview></div><button disabled>Save</button></form>`);
+    await check(`document.querySelector('button').disabled`, 'blank discount cannot save');
+    await check(`const discountInput = document.querySelector('[name=charge_discount]'); discountInput.value='0'; discountInput.dispatchEvent(new Event('input'));
+        document.querySelector('[data-preview]').textContent.includes('75,000.00') && document.querySelector('form').dataset.confirm.includes('45,000.00') && !document.querySelector('button').disabled`, 'correction previews restored balance');
+    await open('add-discount', `<form data-page-module="charge-discount" data-current="0" data-agreed="7500000" data-paid="3000000" data-currency="Rs.">
+        <input name="charge_action" type="hidden" value="discount"><input type="number" name="charge_discount" required min="0.01" max="45000" step="0.01">
+        <div data-preview></div><button disabled>Save</button></form>`);
+    await check(`const amount = document.querySelector('[name=charge_discount]'); amount.value='2000'; amount.dispatchEvent(new Event('input'));
+        document.querySelector('[data-preview]').textContent === 'Final fee: Rs. 73,000.00 · Remaining: Rs. 43,000.00'`, 'discount deducted once from agreed fee');
+    await check(`document.querySelector('[name=charge_discount]').value='50000';
+        document.querySelector('[name=charge_discount]').dispatchEvent(new Event('input')); document.querySelector('button').disabled`, 'excess discount cannot save');
+
     await open('login', `<form><input id="password" type="password"><button id="passwordToggle" type="button"><i></i></button><button type="submit">Sign in</button></form><template data-page-module="auth-login"></template>`);
     await check(`document.getElementById('passwordToggle').click(); document.getElementById('password').type === 'text'`, 'compiled login reveal');
     await check(`document.querySelector('form').dispatchEvent(new Event('submit', {cancelable:true})); document.querySelector('[type=submit]').disabled`, 'login loading state');

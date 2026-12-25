@@ -21,7 +21,7 @@ class EnrollmentCharge extends Model
 
     protected static function booted(): void
     {
-        // Only a plan cancellation may reduce the payable part; the original amount never changes.
+        // Discounts, corrections and plan cancellations change only the reduction; the original amount never changes.
         static::updating(function (self $charge) {
             if (array_keys($charge->getDirty()) !== ['reduced_amount']) {
                 throw new \LogicException('Charges are immutable.');
@@ -51,7 +51,13 @@ class EnrollmentCharge extends Model
         return $this->hasMany(ChargeInstallment::class)->orderBy('due_date')->orderBy('id');
     }
 
-    /** Amount still owed for this charge after any cancellation reduction. */
+    public function latestAdjustment(): ?AuditLog
+    {
+        return AuditLog::where('subject_type', 'enrollment_charge')->where('subject_id', $this->id)
+            ->whereIn('action', ['charge.reduced', 'charge.discount_corrected'])->latest('id')->first();
+    }
+
+    /** Agreed charge after cancellations and additional discounts. */
     public function payableMinor(): int
     {
         return Money::minor($this->amount) - Money::minor($this->reduced_amount ?? '0');

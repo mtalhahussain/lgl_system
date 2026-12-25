@@ -1,34 +1,85 @@
 @extends('layouts.admin')
 @section('title', 'My Result')
 @section('content')
-<x-list.header icon="fa-square-poll-vertical" title="My Result" eyebrow="Academics" subtitle="Check exam dates and results. After the exam date, your result stays pending until your marks are recorded." />
+<x-list.header icon="fa-square-poll-vertical" title="My Result" eyebrow="Academics" subtitle="Check your exam dates, marks and results." />
 <x-list.kpis :items="$kpis" />
 <div class="panel mb-3">
-    <x-list.toolbar :filters="$filters" search="Search exam name…" :per-page="false" />
+    <x-list.toolbar :filters="$filters" :search="$showSearch ? 'Search exam name…' : null" :per-page="false" />
 </div>
 
-@if($scheduledExams->isNotEmpty())
+@if($scheduledExams->isNotEmpty() || $results->isNotEmpty())
+    @php
+        $num = fn ($value) => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.');
+        $rows = $scheduledExams->map(fn ($exam) => [$exam, null])
+            ->concat($results->map(fn ($result) => [$result->batchExam, $result]));
+    @endphp
     <section class="panel mt-3">
         <div class="panel-heading"><h2>Exams</h2></div>
         <div class="table-responsive">
             <table class="table list-table mb-0">
-                <thead><tr><th scope="col">Exam</th><th scope="col">Batch</th><th scope="col">Date</th><th scope="col">Status</th></tr></thead>
+                <thead><tr><th scope="col">Exam</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col">Marks</th></tr></thead>
                 <tbody>
-                    @foreach($scheduledExams as $scheduledExam)
+                    @foreach($rows as [$exam, $result])
+                        @php
+                            $date = $exam->exam_date->toDateString();
+                            $totals = $result?->totals();
+                            $moduleRule = $exam->usesModulePass();
+                        @endphp
                         <tr>
-                            <td>{{ $scheduledExam->name }}
-                                <span class="cell-sub">{{ \App\Models\BatchExam::TYPES[$scheduledExam->type] ?? $scheduledExam->type }} &middot; {{ $scheduledExam->sections->pluck('name')->join(', ') }}</span>
-                            </td>
-                            <td>{{ $scheduledExam->batch->name }} <span class="cell-sub">{{ $scheduledExam->batch->course->name }} ({{ $scheduledExam->batch->course->level }})</span></td>
-                            <td>{{ $scheduledExam->exam_date->format('d M Y') }}</td>
                             <td>
-                                <span class="badge {{ match ($scheduledExam->student_status) {
-                                    'upcoming' => 'bg-primary', 'today' => 'bg-warning text-dark', 'pending' => 'bg-warning-subtle text-dark',
-                                } }}">{{ $statuses[$scheduledExam->student_status] }}</span>
+                                <strong>{{ $exam->name }}</strong>
+                                <span class="cell-sub">{{ \App\Models\BatchExam::TYPES[$exam->type] ?? $exam->type }} &middot; {{ $exam->batch->name }} &middot; {{ $exam->batch->course->name }} ({{ $exam->batch->course->level }})</span>
+                                @if(!$result)<span class="cell-sub">{{ $exam->sections->pluck('name')->join(', ') }}</span>@endif
+                                @if($result?->activeCertificate)
+                                    <a class="btn btn-outline-success btn-sm mt-2" href="{{ route('certificates.print', $result->activeCertificate) }}" target="_blank" rel="noopener">View certificate</a>
+                                @endif
                             </td>
+                            <td>{{ $exam->exam_date->format('d M Y') }}
+                                @if($date === $today)<span class="badge bg-warning text-dark">Today</span>@endif
+                            </td>
+                            <td>
+                                @if($result)
+                                    <span class="badge {{ $result->outcomeBadge() }}">{{ $result->outcomeLabel() }}</span>
+                                @elseif($date < $today)
+                                    <span class="badge bg-warning text-dark">Result Pending</span>
+                                @else
+                                    <span class="badge bg-primary">Upcoming</span>
+                                @endif
+                            </td>
+                            <td class="text-nowrap">{{ $totals ? $num($totals['obtained']).' / '.$num($totals['max']) : '—' }}</td>
                         </tr>
-                        @if($scheduledExam->materials->isNotEmpty())
-                            <tr><td colspan="4">@include('exams.files', ['files' => $scheduledExam->materials, 'manage' => false])</td></tr>
+                        @if($result)
+                            <tr><td colspan="4">
+                                <details>
+                                    <summary class="summary-sm">View result details</summary>
+                                    @if($reason = $result->failReason())<p class="mb-0 mt-2 small text-danger">{{ $reason }}</p>@endif
+                                    <div class="table-responsive mt-2"><table class="table mb-0">
+                                        <thead><tr><th scope="col">Module</th><th scope="col">Marks</th>@if($moduleRule)<th scope="col">Needed</th><th scope="col">Result</th>@endif</tr></thead>
+                                        @if($exam->marks_mode !== 'total')
+                                            <tbody>
+                                            @foreach($result->sectionMarks->sortBy('section.sort') as $mark)
+                                                <tr>
+                                                    <td>{{ $mark->section->name }}</td>
+                                                    <td>{{ $num($mark->marks_obtained) }} / {{ $num($mark->section->max_marks) }}</td>
+                                                    @if($moduleRule)
+                                                        <td>{{ $num($mark->section->passing_marks) }}</td>
+                                                        <td><span class="badge {{ $mark->passed ? 'bg-success' : 'bg-danger' }}">{{ $mark->passed ? 'Pass' : 'Fail' }}</span></td>
+                                                    @endif
+                                                </tr>
+                                            @endforeach
+                                            </tbody>
+                                        @endif
+                                        <tfoot><tr class="fw-semibold">
+                                            <th scope="row">Total</th>
+                                            <td @if($moduleRule) colspan="3" @endif>{{ $num($totals['obtained']) }} / {{ $num($totals['max']) }} ({{ $totals['percent'] }}%)</td>
+                                        </tr></tfoot>
+                                    </table></div>
+                                    <p class="form-text mb-0 mt-2">{{ $exam->pass_rule === 'none' ? '' : 'To pass: ' }}{{ $exam->passRequirement() }}.</p>
+                                </details>
+                            </td></tr>
+                        @endif
+                        @if($exam->materials->isNotEmpty())
+                            <tr><td colspan="4">@include('exams.files', ['files' => $exam->materials, 'manage' => false])</td></tr>
                         @endif
                     @endforeach
                 </tbody>
@@ -36,51 +87,6 @@
         </div>
     </section>
 @endif
-
-@if($results->isNotEmpty())
-    <div class="panel-heading mt-3"><h2>Results</h2></div>
-@endif
-@php $num = fn ($value) => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.'); @endphp
-@foreach($results as $result)
-    @php
-        $exam = $result->batchExam;
-        $totals = $result->totals();
-        $moduleRule = $exam->usesModulePass();
-    @endphp
-    <section class="panel mt-3 pad-compact">
-        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-            <div><strong>{{ $exam->name }}</strong><span class="cell-sub">{{ \App\Models\BatchExam::TYPES[$exam->type] ?? $exam->type }} &middot; {{ $exam->batch->name }} &middot; Level {{ $exam->batch->course->level }} &middot; {{ $exam->exam_date->format('d M Y') }}</span></div>
-            <span class="badge fs-6 {{ $result->outcomeBadge() }}">{{ $result->outcomeLabel() }}</span>
-        </div>
-        @if($reason = $result->failReason())<p class="mb-0 mt-2 small text-danger">{{ $reason }}</p>@endif
-        <div class="table-responsive mt-2"><table class="table mb-0">
-            <thead><tr><th scope="col">Module</th><th scope="col">Marks</th>@if($moduleRule)<th scope="col">Needed</th><th scope="col">Result</th>@endif</tr></thead>
-            @if($exam->marks_mode !== 'total')
-                <tbody>
-                @foreach($result->sectionMarks->sortBy('section.sort') as $mark)
-                    <tr>
-                        <td>{{ $mark->section->name }}</td>
-                        <td>{{ $num($mark->marks_obtained) }} / {{ $num($mark->section->max_marks) }}</td>
-                        @if($moduleRule)
-                            <td>{{ $num($mark->section->passing_marks) }}</td>
-                            <td><span class="badge {{ $mark->passed ? 'bg-success' : 'bg-danger' }}">{{ $mark->passed ? 'Pass' : 'Fail' }}</span></td>
-                        @endif
-                    </tr>
-                @endforeach
-                </tbody>
-            @endif
-            <tfoot><tr class="fw-semibold">
-                <th scope="row">Total</th>
-                <td @if($moduleRule) colspan="3" @endif>{{ $num($totals['obtained']) }} / {{ $num($totals['max']) }} ({{ $totals['percent'] }}%)</td>
-            </tr></tfoot>
-        </table></div>
-        <p class="form-text mb-0 mt-2">{{ $exam->pass_rule === 'none' ? '' : 'To pass: ' }}{{ $exam->passRequirement() }}.</p>
-        @include('exams.files', ['files' => $exam->materials, 'manage' => false])
-        @if($result->activeCertificate)
-            <a class="btn btn-outline-success btn-sm mt-2" href="{{ route('certificates.print', $result->activeCertificate) }}" target="_blank" rel="noopener">View certificate</a>
-        @endif
-    </section>
-@endforeach
 @if(! empty($progress))
     @php $pct = fn ($value) => $value === null ? null : rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.').'%'; $passPercent = \App\Models\BatchExam::institutePassPercent(); @endphp
     <details class="mt-3">
